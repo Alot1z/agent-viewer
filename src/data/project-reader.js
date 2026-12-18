@@ -1,8 +1,33 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync } from "node:fs";
+import { readFile, readdir, realpath, stat } from "node:fs/promises";
+import { sep } from "node:path";
 import { basename, dirname, extname, join, relative, resolve } from "node:path";
-import { parseMarkdownContent } from "../parsers/parse-markdown.js";
+import { marked } from "marked";
 import { normalizeStatusData } from "./status-schema.js";
+
+marked.setOptions({ gfm: true, breaks: false });
+
+function extractFrontmatter(content) {
+	const match = String(content || "").match(/^---\s*\n([\s\S]*?)\n---(?:\s*\n|$)/);
+	if (!match) return null;
+	const result = {};
+	for (const line of match[1].split(/\r?\n/)) {
+		const item = line.match(/^\s*([A-Za-z0-9_-]+)\s*:\s*(.*)$/);
+		if (item) result[item[1]] = item[2].trim();
+	}
+	return result;
+}
+
+function convertMarkdown(content) {
+	const frontmatter = extractFrontmatter(content);
+	let body = String(content || "");
+	if (frontmatter !== null) {
+		body = body.replace(/^---\s*\n[\s\S]*?\n---(?:\s*\n|$)/, "");
+	}
+	const html = marked.parse(body);
+	return { html: typeof html === "string" ? html : "", frontmatter };
+}
 
 export const REPORT_FILES = [
 	{ key: "REPORT", file: "REPORT.md" },
@@ -34,6 +59,58 @@ const MAX_UNITS_WITH_CONTENT = 1000;
 const MAX_CATALOG_ITEMS = 200;
 const MAX_FILE_BYTES = 512 * 1024;
 
+const FILE_CACHE = new Map();
+const MARKDOWN_CACHE = new Map();
+const MAX_MARKDOWN_BYTES = 64 * 1024;
+
+async function readFileSafe(filePath, baseDir = null) {
+	let stats;
+	try {
+		stats = await stat(filePath);
+	} catch {
+		return null;
+	}
+	if (!stats.isFile() || stats.size > MAX_FILE_BYTES) return null;
+
+	let realPath;
+	try {
+		realPath = await realpath(filePath);
+	} catch {
+		return null;
+	}
+
+	if (baseDir) {
+		let realBase;
+		try {
+			realBase = await realpath(baseDir);
+		} catch {
+			return null;
+		}
+		if (realPath !== realBase && !realPath.startsWith(realBase + sep)) return null;
+	}
+
+	const key = `${realPath}:${stats.mtimeMs}:${stats.size}`;
+	if (FILE_CACHE.has(key)) return FILE_CACHE.get(key);
+
+	const content = await readFile(filePath, "utf8");
+	if (FILE_CACHE.size > 10000) FILE_CACHE.clear();
+	FILE_CACHE.set(key, content);
+	return content;
+}
+
+async function mapWithLimit(items, limit, fn) {
+	const results = new Array(items.length);
+	let index = 0;
+	const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+		while (index < items.length) {
+			const current = index++;
+			results[current] = await fn(items[current], current);
+		}
+	});
+	await Promise.all(workers);
+	return results;
+}
+
 function toPosix(path) {
 	return path.replace(/\\/g, "/");
 }
@@ -53,14 +130,8 @@ function formatName(value) {
 		.replace(/\b\w/g, (char) => char.toUpperCase());
 }
 
-function readTextSafe(filePath) {
-	try {
-		const stats = statSync(filePath);
-		if (!stats.isFile() || stats.size > MAX_FILE_BYTES) return null;
-		return readFileSync(filePath, "utf8");
-	} catch {
-		return null;
-	}
+async function readTextSafe(filePath, baseDir = null) {
+	return readFileSafe(filePath, baseDir);
 }
 
 function firstHeading(markdown, fallback) {
@@ -68,14 +139,41 @@ function firstHeading(markdown, fallback) {
 	return match ? match[1].trim() : fallback;
 }
 
-function readMarkdownFile(filePath) {
-	const raw = readTextSafe(filePath);
+async function readMarkdownFile(filePath, baseDir = null) {
+	const raw = await readFileSafe(filePath, baseDir);
 	if (raw === null) return null;
-	const result = parseMarkdownContent(raw, filePath);
+
+	let stats;
+	try {
+		stats = await stat(filePath);
+	} catch {
+		stats = null;
+	}
+	let realPath = filePath;
+	try {
+		realPath = await realpath(filePath);
+	} catch {
+		// Keep the original path as the cache key.
+	}
+	const key = `${realPath}:${stats ? stats.mtimeMs : 0}:${stats ? stats.size : raw.length}`;
+	let converted = MARKDOWN_CACHE.get(key);
+	if (!converted) {
+		const source =
+			raw.length > MAX_MARKDOWN_BYTES
+				? `${raw.slice(0, MAX_MARKDOWN_BYTES)}
+
+... (truncated)
+`
+				: raw;
+		converted = convertMarkdown(source);
+		if (MARKDOWN_CACHE.size > 5000) MARKDOWN_CACHE.clear();
+		MARKDOWN_CACHE.set(key, converted);
+	}
+
 	return {
 		raw,
-		html: result.data?.html || "",
-		frontmatter: result.data?.frontmatter || null,
+		html: converted.html || "",
+		frontmatter: converted.frontmatter || null,
 		title: firstHeading(raw, basename(filePath, extname(filePath))),
 	};
 }
@@ -171,11 +269,11 @@ export function parseUnitsIndex(content) {
 	return { headers, rows };
 }
 
-function readStatusFile(projectDir, warnings, projectName) {
+async function readStatusFile(projectDir, warnings, projectName) {
 	for (const fileName of STATUS_FILE_NAMES) {
 		const filePath = join(projectDir, fileName);
 		if (!existsSync(filePath)) continue;
-		const raw = readTextSafe(filePath);
+		const raw = await readTextSafe(filePath, projectDir);
 		if (raw === null) {
 			warnings.push(`${projectName}: could not read ${fileName}`);
 			return { data: null, file: fileName };
@@ -193,34 +291,35 @@ function readStatusFile(projectDir, warnings, projectName) {
 	return { data: null, file: null };
 }
 
-function findUnitsIndexes(projectDir) {
+async function findUnitsIndexes(projectDir) {
 	const found = [];
-	const walk = (dir, depth) => {
+	const walk = async (dir, depth) => {
 		if (depth > 2) return;
 		let entries = [];
 		try {
-			entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
+			entries = (await readdir(dir, { withFileTypes: true })).sort((a, b) =>
 				a.name.localeCompare(b.name),
 			);
 		} catch {
 			return;
 		}
 		for (const entry of entries) {
+			if (entry.isSymbolicLink()) continue;
 			if (entry.isFile() && entry.name === "UNITS-INDEX.tsv") {
 				found.push(join(dir, entry.name));
 			} else if (entry.isDirectory() && !SKIP_DIRS.has(entry.name) && !entry.name.startsWith(".")) {
-				walk(join(dir, entry.name), depth + 1);
+				await walk(join(dir, entry.name), depth + 1);
 			}
 		}
 	};
-	walk(projectDir, 0);
+	await walk(projectDir, 0);
 	return found;
 }
 
-function readUnitsIndexes(projectDir, projectRel, warnings, projectName) {
+async function readUnitsIndexes(projectDir, projectRel, warnings, projectName) {
 	const indexes = [];
-	for (const indexPath of findUnitsIndexes(projectDir)) {
-		const content = readTextSafe(indexPath);
+	for (const indexPath of await findUnitsIndexes(projectDir)) {
+		const content = await readTextSafe(indexPath, projectDir);
 		if (content === null) {
 			warnings.push(`${projectName}: could not read ${toPosix(relative(projectDir, indexPath))}`);
 			continue;
@@ -233,26 +332,28 @@ function readUnitsIndexes(projectDir, projectRel, warnings, projectName) {
 		const includeContent = parsed.rows.length <= MAX_UNITS_WITH_CONTENT;
 		let mtime = null;
 		try {
-			mtime = statSync(indexPath).mtime.toISOString();
+			mtime = (await stat(indexPath)).mtime.toISOString();
 		} catch {
 			mtime = null;
 		}
-		const units = parsed.rows.map((row) => {
-			let contentHtml = "";
-			if (includeContent && row.file) {
-				const unitPath = join(indexDir, row.file);
-				if (existsSync(unitPath) && extname(unitPath).toLowerCase() === ".md") {
-					const md = readMarkdownFile(unitPath);
-					if (md) contentHtml = md.html;
+		const units = await Promise.all(
+			parsed.rows.map(async (row) => {
+				let contentHtml = "";
+				if (includeContent && row.file) {
+					const unitPath = join(indexDir, row.file);
+					if (existsSync(unitPath) && extname(unitPath).toLowerCase() === ".md") {
+						const md = await readMarkdownFile(unitPath, projectDir);
+						if (md) contentHtml = md.html;
+					}
 				}
-			}
-			return {
-				...row,
-				indexId,
-				indexFile: indexRel,
-				contentHtml,
-			};
-		});
+				return {
+					...row,
+					indexId,
+					indexFile: indexRel,
+					contentHtml,
+				};
+			}),
+		);
 		const done = units.filter((unit) => unit.done).length;
 		const total = units.length;
 		indexes.push({
@@ -270,56 +371,58 @@ function readUnitsIndexes(projectDir, projectRel, warnings, projectName) {
 	return indexes;
 }
 
-function collectPlanFiles(projectDir) {
+async function collectPlanFiles(projectDir) {
 	const files = [];
 	const seen = new Set();
-	const add = (filePath) => {
+	const add = async (filePath) => {
 		const rel = toPosix(relative(projectDir, filePath));
 		if (seen.has(rel)) return;
 		seen.add(rel);
-		const md = readMarkdownFile(filePath);
+		const md = await readMarkdownFile(filePath, projectDir);
 		if (!md) return;
 		files.push({
 			id: slugify(rel.replace(/\.md$/i, "")),
 			file: rel,
 			title: md.title,
 			html: md.html,
-			mtime: statSync(filePath).mtime.toISOString(),
+			mtime: (await stat(filePath)).mtime.toISOString(),
 		});
 	};
 
 	for (const name of ["PLAN.md", "ROADMAP.md"]) {
 		const filePath = join(projectDir, name);
-		if (existsSync(filePath)) add(filePath);
+		if (existsSync(filePath)) await add(filePath);
 	}
 
-	const walk = (dir, depth) => {
+	const walk = async (dir, depth) => {
 		if (depth > 3) return;
 		let entries = [];
 		try {
-			entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
+			entries = (await readdir(dir, { withFileTypes: true })).sort((a, b) =>
 				a.name.localeCompare(b.name),
 			);
 		} catch {
 			return;
 		}
 		for (const entry of entries) {
+			if (entry.isSymbolicLink()) continue;
 			const fullPath = join(dir, entry.name);
 			if (entry.isDirectory()) {
-				if (!SKIP_DIRS.has(entry.name) && !entry.name.startsWith(".")) walk(fullPath, depth + 1);
+				if (!SKIP_DIRS.has(entry.name) && !entry.name.startsWith("."))
+					await walk(fullPath, depth + 1);
 			} else if (entry.isFile() && extname(entry.name).toLowerCase() === ".md") {
-				add(fullPath);
+				await add(fullPath);
 			}
 		}
 	};
 	for (const dir of PLAN_DIRS) {
 		const fullDir = join(projectDir, dir);
-		if (existsSync(fullDir) && statSync(fullDir).isDirectory()) walk(fullDir, 0);
+		if (existsSync(fullDir) && (await stat(fullDir)).isDirectory()) await walk(fullDir, 0);
 	}
 	return files.sort((a, b) => a.file.localeCompare(b.file));
 }
 
-function readReports(projectDir, warnings, projectName) {
+async function readReports(projectDir, warnings, projectName) {
 	const reports = {};
 	for (const { key, file } of REPORT_FILES) {
 		const filePath = join(projectDir, file);
@@ -327,7 +430,7 @@ function readReports(projectDir, warnings, projectName) {
 			reports[key] = { key, file, present: false, html: "", mtime: null };
 			continue;
 		}
-		const md = readMarkdownFile(filePath);
+		const md = await readMarkdownFile(filePath, projectDir);
 		if (!md) {
 			warnings.push(`${projectName}: could not read ${file}`);
 			reports[key] = { key, file, present: false, html: "", mtime: null };
@@ -338,7 +441,7 @@ function readReports(projectDir, warnings, projectName) {
 			file,
 			present: true,
 			html: md.html,
-			mtime: statSync(filePath).mtime.toISOString(),
+			mtime: (await stat(filePath)).mtime.toISOString(),
 		};
 	}
 	return reports;
@@ -380,8 +483,15 @@ export function readGitState(dir) {
 	}
 }
 
-function hasProjectMarkers(dir) {
-	if (!existsSync(dir) || !statSync(dir).isDirectory()) return false;
+async function hasProjectMarkers(dir) {
+	if (!existsSync(dir)) return false;
+	let st;
+	try {
+		st = await stat(dir);
+	} catch {
+		return false;
+	}
+	if (!st.isDirectory()) return false;
 	for (const { file } of REPORT_FILES) {
 		if (existsSync(join(dir, file))) return true;
 	}
@@ -403,7 +513,7 @@ function hasProjectMarkers(dir) {
  * @param {string|null} configPath
  * @returns {{config: object, configPath: string|null, warnings: string[]}}
  */
-export function loadWorkspaceConfig(workspaceDir, configPath = null) {
+export async function loadWorkspaceConfig(workspaceDir, configPath = null) {
 	const warnings = [];
 	const candidates = [];
 	if (configPath) {
@@ -417,7 +527,7 @@ export function loadWorkspaceConfig(workspaceDir, configPath = null) {
 		if (seen.has(candidate)) continue;
 		seen.add(candidate);
 		if (!existsSync(candidate)) continue;
-		const raw = readTextSafe(candidate);
+		const raw = await readTextSafe(candidate);
 		if (raw === null) {
 			warnings.push(`Could not read config file ${basename(candidate)}`);
 			return { config: {}, configPath: candidate, warnings };
@@ -443,11 +553,15 @@ export function loadWorkspaceConfig(workspaceDir, configPath = null) {
  * @param {{path?: string|null, config?: string|null, cwd?: string}} options
  * @returns {{workspaceDir: string, configPath: string|null, config: object, warnings: string[]}}
  */
-export function resolveWorkspaceTarget({ path = null, config = null, cwd = process.cwd() } = {}) {
+export async function resolveWorkspaceTarget({
+	path = null,
+	config = null,
+	cwd = process.cwd(),
+} = {}) {
 	const warnings = [];
 	if (path) {
 		const workspaceDir = resolve(cwd, path);
-		const loaded = loadWorkspaceConfig(workspaceDir, config);
+		const loaded = await loadWorkspaceConfig(workspaceDir, config);
 		warnings.push(...loaded.warnings);
 		return {
 			workspaceDir,
@@ -471,7 +585,7 @@ export function resolveWorkspaceTarget({ path = null, config = null, cwd = proce
 	}
 
 	if (configPath && existsSync(configPath)) {
-		const loaded = loadWorkspaceConfig(dirname(configPath), configPath);
+		const loaded = await loadWorkspaceConfig(dirname(configPath), configPath);
 		warnings.push(...loaded.warnings);
 		const base = dirname(configPath);
 		const workspaceDir = loaded.config.workspace ? resolve(base, loaded.config.workspace) : base;
@@ -491,14 +605,14 @@ export function resolveWorkspaceTarget({ path = null, config = null, cwd = proce
 	};
 }
 
-function findProjectDirs(workspaceDir, config) {
+async function findProjectDirs(workspaceDir, config) {
 	if (Array.isArray(config.projects) && config.projects.length > 0) {
 		const dirs = [];
 		for (const entry of config.projects) {
 			const rel = typeof entry === "string" ? entry : entry?.path;
 			if (typeof rel !== "string" || rel.trim() === "") continue;
 			const full = resolve(workspaceDir, rel);
-			if (existsSync(full) && statSync(full).isDirectory()) {
+			if (existsSync(full) && (await stat(full)).isDirectory()) {
 				dirs.push({
 					dir: full,
 					displayName: typeof entry === "object" && entry?.name ? String(entry.name) : null,
@@ -508,24 +622,25 @@ function findProjectDirs(workspaceDir, config) {
 		return dirs;
 	}
 
-	if (hasProjectMarkers(workspaceDir)) {
+	if (await hasProjectMarkers(workspaceDir)) {
 		return [{ dir: workspaceDir, displayName: null }];
 	}
 
 	const dirs = [];
 	let entries = [];
 	try {
-		entries = readdirSync(workspaceDir, { withFileTypes: true }).sort((a, b) =>
+		entries = (await readdir(workspaceDir, { withFileTypes: true })).sort((a, b) =>
 			a.name.localeCompare(b.name),
 		);
 	} catch {
 		return dirs;
 	}
 	for (const entry of entries) {
+		if (entry.isSymbolicLink()) continue;
 		if (!entry.isDirectory()) continue;
 		if (entry.name.startsWith(".") || SKIP_DIRS.has(entry.name)) continue;
 		const full = join(workspaceDir, entry.name);
-		if (hasProjectMarkers(full)) dirs.push({ dir: full, displayName: null });
+		if (await hasProjectMarkers(full)) dirs.push({ dir: full, displayName: null });
 	}
 	return dirs;
 }
@@ -537,25 +652,27 @@ function findProjectDirs(workspaceDir, config) {
  * @param {{displayName?: string|null, id?: string}} [options]
  * @returns {object}
  */
-export function readProject(projectDir, workspaceRoot, options = {}) {
+export async function readProject(projectDir, workspaceRoot, options = {}) {
 	const warnings = [];
 	const relPath = toPosix(relative(workspaceRoot, projectDir)) || basename(projectDir);
 	const fallbackName = formatName(basename(projectDir));
 	const id = options.id || slugify(relPath);
 
-	const statusFile = readStatusFile(projectDir, warnings, relPath);
+	const statusFile = await readStatusFile(projectDir, warnings, relPath);
 	const statusData = statusFile.data;
 	const name = options.displayName || statusData?.project || fallbackName;
 
-	const reports = readReports(projectDir, warnings, relPath);
-	const tasksRaw = reports.TASKS.present ? readTextSafe(join(projectDir, "TASKS.md")) || "" : "";
+	const reports = await readReports(projectDir, warnings, relPath);
+	const tasksRaw = reports.TASKS.present
+		? (await readTextSafe(join(projectDir, "TASKS.md"), projectDir)) || ""
+		: "";
 	const tasksFromRaw = extractTasks(tasksRaw);
 	const blockersRaw = reports.BLOCKERS.present
-		? readTextSafe(join(projectDir, "BLOCKERS.md")) || ""
+		? (await readTextSafe(join(projectDir, "BLOCKERS.md"), projectDir)) || ""
 		: "";
 	const blockers = extractBlockers(blockersRaw);
-	const planFiles = collectPlanFiles(projectDir);
-	const unitsIndexes = readUnitsIndexes(projectDir, relPath, warnings, relPath);
+	const planFiles = await collectPlanFiles(projectDir);
+	const unitsIndexes = await readUnitsIndexes(projectDir, relPath, warnings, relPath);
 	const git = readGitState(projectDir);
 
 	let percent = null;
@@ -634,28 +751,29 @@ export function readProject(projectDir, workspaceRoot, options = {}) {
 	};
 }
 
-function readCatalog(workspaceDir, warnings) {
+async function readCatalog(workspaceDir, warnings) {
 	const skills = [];
 	const workflows = [];
 	const seen = new Set();
 
-	const walk = (dir, depth) => {
+	const walk = async (dir, depth) => {
 		if (depth > 5 || skills.length + workflows.length >= MAX_CATALOG_ITEMS) return;
 		let entries = [];
 		try {
-			entries = readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
+			entries = (await readdir(dir, { withFileTypes: true })).sort((a, b) =>
 				a.name.localeCompare(b.name),
 			);
 		} catch {
 			return;
 		}
 		for (const entry of entries) {
+			if (entry.isSymbolicLink()) continue;
 			if (skills.length + workflows.length >= MAX_CATALOG_ITEMS) return;
 			const fullPath = join(dir, entry.name);
 			if (entry.isDirectory()) {
 				if (SKIP_DIRS.has(entry.name)) continue;
 				if (entry.name === "example-data" && dir === workspaceDir) continue;
-				walk(fullPath, depth + 1);
+				await walk(fullPath, depth + 1);
 				continue;
 			}
 			if (!entry.isFile()) continue;
@@ -670,7 +788,7 @@ function readCatalog(workspaceDir, warnings) {
 				(lower.endsWith(".md") && parentName.toLowerCase() === "workflows");
 			if (!isSkill && !isWorkflow) continue;
 			if (isSkill || isWorkflow) {
-				const md = readMarkdownFile(fullPath);
+				const md = await readMarkdownFile(fullPath, workspaceDir);
 				if (!md) continue;
 				seen.add(rel);
 				const fm = md.frontmatter || {};
@@ -691,7 +809,7 @@ function readCatalog(workspaceDir, warnings) {
 		}
 	};
 
-	walk(workspaceDir, 0);
+	await walk(workspaceDir, 0);
 	return { skills, workflows };
 }
 
@@ -701,23 +819,23 @@ function readCatalog(workspaceDir, warnings) {
  * @param {{configPath?: string|null, config?: object|null, warnings?: string[]}} [options]
  * @returns {object}
  */
-export function buildWorkspaceModel(workspaceDir, options = {}) {
+export async function buildWorkspaceModel(workspaceDir, options = {}) {
 	const root = resolve(workspaceDir);
-	if (!existsSync(root) || !statSync(root).isDirectory()) {
+	if (!existsSync(root) || !(await stat(root)).isDirectory()) {
 		throw new Error(`Workspace path does not exist or is not a directory: ${workspaceDir}`);
 	}
 
 	const warnings = [...(options.warnings || [])];
 	let config = options.config || null;
 	if (!config) {
-		const loaded = loadWorkspaceConfig(root, options.configPath || null);
+		const loaded = await loadWorkspaceConfig(root, options.configPath || null);
 		config = loaded.config;
 		warnings.push(...loaded.warnings);
 	}
 
-	const dirs = findProjectDirs(root, config);
+	const dirs = await findProjectDirs(root, config);
 	const usedIds = new Map();
-	const projects = dirs.map(({ dir, displayName }) => {
+	const prepared = dirs.map(({ dir, displayName }) => {
 		let id = slugify(toPosix(relative(root, dir)) || basename(dir));
 		if (usedIds.has(id)) {
 			usedIds.set(id, usedIds.get(id) + 1);
@@ -725,7 +843,10 @@ export function buildWorkspaceModel(workspaceDir, options = {}) {
 		} else {
 			usedIds.set(id, 1);
 		}
-		const project = readProject(dir, root, { displayName: displayName || null, id });
+		return { dir, displayName: displayName || null, id };
+	});
+	const projects = await mapWithLimit(prepared, 8, async ({ dir, displayName, id }) => {
+		const project = await readProject(dir, root, { displayName, id });
 		warnings.push(...project.warnings);
 		return project;
 	});
@@ -735,7 +856,7 @@ export function buildWorkspaceModel(workspaceDir, options = {}) {
 		for (const agent of project.agents) activity.push(agent);
 	}
 
-	const catalog = readCatalog(root, warnings);
+	const catalog = await readCatalog(root, warnings);
 
 	return {
 		name:

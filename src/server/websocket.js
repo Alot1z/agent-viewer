@@ -37,11 +37,24 @@ export function broadcastChange(changedPaths) {
 
 /**
  * Close all WebSocket connections.
+ * @returns {Promise<void>}
  */
-export function closeAllConnections() {
-	if (wss) {
-		wss.close();
+export async function closeAllConnections() {
+	if (!wss) return;
+	const server = wss;
+	wss = null;
+
+	for (const client of server.clients) {
+		try {
+			client.terminate();
+		} catch {
+			// Ignore close errors.
+		}
 	}
+
+	await new Promise((resolve) => {
+		server.close(() => resolve());
+	});
 }
 
 /**

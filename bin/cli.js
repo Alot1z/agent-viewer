@@ -94,7 +94,7 @@ if (flags.port !== null) {
 }
 
 const { resolveWorkspaceTarget } = await import("../src/data/project-reader.js");
-const target = resolveWorkspaceTarget({ path: flags.path, config: flags.config });
+const target = await resolveWorkspaceTarget({ path: flags.path, config: flags.config });
 
 if (!existsSync(target.workspaceDir) || !statSync(target.workspaceDir).isDirectory()) {
 	console.error(

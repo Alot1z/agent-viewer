@@ -12,8 +12,6 @@ export function createFileWatcher(workspaceDir, onChange) {
 	const watcher = chokidar.watch(workspaceDir, {
 		persistent: true,
 		ignoreInitial: true,
-		usePolling: true,
-		interval: 500,
 		depth: 6,
 		ignored: (filePath) =>
 			/(^|[\\/])(node_modules|\.git|dist|build|coverage)([\\/]|$)/.test(filePath),

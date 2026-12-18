@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -39,7 +39,7 @@ export async function startServer({
 }) {
 	const root = workspaceDir || bmadDir;
 	if (!root) throw new Error("A workspace path is required");
-	const target = resolveWorkspaceTarget({ path: root, config: configPath });
+	const target = await resolveWorkspaceTarget({ path: root, config: configPath });
 
 	const actualPort = await findAvailablePort(port);
 	const modelOptions = {
@@ -48,9 +48,9 @@ export async function startServer({
 		config: target.configPath ? null : undefined,
 	};
 
-	let dataModel = buildWorkspaceModel(target.workspaceDir, modelOptions);
+	let dataModel = await buildWorkspaceModel(target.workspaceDir, modelOptions);
 
-	const server = createServer((req, res) => {
+	const server = createServer(async (req, res) => {
 		const url = new URL(req.url || "/", `http://localhost:${actualPort}`);
 		const pathname = url.pathname;
 
@@ -61,7 +61,7 @@ export async function startServer({
 		res.setHeader("X-Content-Type-Options", "nosniff");
 
 		if (pathname === "/api/dashboard") {
-			dataModel = buildWorkspaceModel(target.workspaceDir, modelOptions);
+			dataModel = await buildWorkspaceModel(target.workspaceDir, modelOptions);
 			const html = renderDashboard(dataModel);
 			res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
 			res.end(JSON.stringify({ html }));
@@ -89,13 +89,19 @@ export async function startServer({
 				decoded = pathname;
 			}
 			const filePath = resolve(PUBLIC_DIR, `.${sep}${decoded.replace(/^\/+/, "")}`);
+			let realFilePath = null;
+			try {
+				realFilePath = existsSync(filePath) ? realpathSync(filePath) : null;
+			} catch {
+				realFilePath = null;
+			}
+			const realPublicDir = realpathSync(PUBLIC_DIR);
 			if (
-				filePath.startsWith(`${PUBLIC_DIR}${sep}`) &&
-				existsSync(filePath) &&
-				statSync(filePath).isFile()
+				realFilePath?.startsWith(`${"}realPublicDir${"}${sep}`) &&
+				statSync(realFilePath).isFile()
 			) {
-				res.writeHead(200, { "Content-Type": getMimeType(extname(filePath)) });
-				res.end(readFileSync(filePath));
+				res.writeHead(200, { "Content-Type": getMimeType(extname(realFilePath)) });
+				res.end(readFileSync(realFilePath));
 				return;
 			}
 		}
@@ -112,9 +118,9 @@ export async function startServer({
 	const watcher = createFileWatcher(target.workspaceDir, ({ path }) => {
 		pendingChanges.push(path);
 		if (debounceTimer) clearTimeout(debounceTimer);
-		debounceTimer = setTimeout(() => {
+		debounceTimer = setTimeout(async () => {
 			try {
-				dataModel = buildWorkspaceModel(target.workspaceDir, modelOptions);
+				dataModel = await buildWorkspaceModel(target.workspaceDir, modelOptions);
 				broadcastChange([...pendingChanges]);
 			} catch (error) {
 				console.error("Could not rebuild workspace model:", error.message);
@@ -123,7 +129,7 @@ export async function startServer({
 		}, 150);
 	});
 
-	const displayHost = host === "127.0.0.1" ? "localhost" : host;
+	const displayHost = "localhost";
 	const url = `http://${displayHost}:${actualPort}`;
 	let stdinHandler = null;
 	let sigintHandler = null;
@@ -153,7 +159,7 @@ export async function startServer({
 		if (sigtermHandler) process.off("SIGTERM", sigtermHandler);
 
 		await watcher.close();
-		closeAllConnections();
+		await closeAllConnections();
 	}
 
 	async function close() {
@@ -161,6 +167,10 @@ export async function startServer({
 		if (!server.listening) return;
 		await new Promise((resolveClose) => {
 			server.close(() => resolveClose());
+			// Force-close keep-alive sockets so the process can exit cleanly.
+			if (typeof server.closeAllConnections === "function") {
+				server.closeAllConnections();
+			}
 		});
 	}
 
@@ -182,7 +192,7 @@ export async function startServer({
 
 	await new Promise((resolveListen, reject) => {
 		server.once("error", reject);
-		server.listen(actualPort, host, () => {
+		server.listen(actualPort, "127.0.0.1", () => {
 			server.off("error", reject);
 			console.log(`\n  Agent Viewer running at ${url}`);
 			console.log(`  Workspace: ${target.workspaceDir}`);
@@ -222,8 +232,16 @@ export async function startServer({
  */
 function openBrowser(url) {
 	const { platform } = process;
-	const cmd = platform === "darwin" ? "open" : platform === "win32" ? "start" : "xdg-open";
-	import("node:child_process").then(({ exec }) => {
-		exec(`${cmd} ${url}`);
+	let command = "xdg-open";
+	let args = [url];
+	if (platform === "darwin") {
+		command = "open";
+	} else if (platform === "win32") {
+		command = "cmd";
+		args = ["/c", "start", "", url];
+	}
+	import("node:child_process").then(({ spawn }) => {
+		const child = spawn(command, args, { detached: true, stdio: "ignore" });
+		child.unref();
 	});
 }

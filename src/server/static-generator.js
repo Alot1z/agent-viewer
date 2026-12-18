@@ -15,12 +15,12 @@ const PUBLIC_DIR = resolve(__dirname, "..", "..", "public");
  * @param {{configPath?: string|null}} [options]
  */
 export async function generateStaticSite(workspaceDir, outputDir, options = {}) {
-	const target = resolveWorkspaceTarget({ path: workspaceDir, config: options.configPath });
+	const target = await resolveWorkspaceTarget({ path: workspaceDir, config: options.configPath });
 	console.log(`Generating static site from ${workspaceDir} to ${outputDir}...`);
 
 	mkdirSync(outputDir, { recursive: true });
 
-	const model = buildWorkspaceModel(target.workspaceDir, {
+	const model = await buildWorkspaceModel(target.workspaceDir, {
 		configPath: target.configPath,
 		warnings: target.warnings,
 		config: target.configPath ? null : undefined,

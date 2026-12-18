@@ -16,6 +16,6 @@
 		"lineWidth": 100
 	},
 	"files": {
-		"ignore": ["node_modules", "example-data", "coverage"]
+		"ignore": ["node_modules", "example-data", "coverage", ".tmp", ".freebuff"]
 	}
 }
