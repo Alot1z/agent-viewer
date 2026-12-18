@@ -1,7 +1,6 @@
 # Dependencies
 node_modules/
 package-lock.json
-!apps/vscode-extension/package-lock.json
 
 # Build outputs
 dist/
@@ -41,6 +40,5 @@ temp/
 *.tmp
 *.vsix
 
-# Local BMAD viewer state
-.bmad-viewer/
-apps/vscode-extension/vendor/
+# Local viewer state
+.agent-viewer/

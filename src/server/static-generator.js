@@ -1,57 +1,42 @@
-import { mkdirSync, writeFileSync, readFileSync, copyFileSync, existsSync } from 'node:fs';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { dirname } from 'node:path';
-import { buildDataModel } from '../data/data-model.js';
-import { renderDashboard } from './renderer.js';
+import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { buildWorkspaceModel, resolveWorkspaceTarget } from "../data/project-reader.js";
+import { renderDashboard } from "./renderer.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
-const PUBLIC_DIR = join(__dirname, '..', '..', 'public');
+const PUBLIC_DIR = resolve(__dirname, "..", "..", "public");
 
 /**
- * Generate static HTML files from BMAD project.
- * @param {string} bmadDir - Project root containing _bmad/
- * @param {string} outputDir - Output directory for static files
- * @param {{readOnly?: boolean}} [options] - `readOnly` renders a non-editable sprint board
+ * Generate a static HTML export of the workspace.
+ * @param {string} workspaceDir
+ * @param {string} outputDir
+ * @param {{configPath?: string|null}} [options]
  */
-export async function generateStaticSite(bmadDir, outputDir, options = {}) {
-	console.log(`Generating static site from ${bmadDir} to ${outputDir}...`);
+export async function generateStaticSite(workspaceDir, outputDir, options = {}) {
+	const target = resolveWorkspaceTarget({ path: workspaceDir, config: options.configPath });
+	console.log(`Generating static site from ${workspaceDir} to ${outputDir}...`);
 
-	// Create output directory
 	mkdirSync(outputDir, { recursive: true });
 
-	// Build data model
-	const dataModel = buildDataModel(bmadDir, { readOnly: options.readOnly });
+	const model = buildWorkspaceModel(target.workspaceDir, {
+		configPath: target.configPath,
+		warnings: target.warnings,
+		config: target.configPath ? null : undefined,
+	});
+	const html = renderDashboard(model, { staticMode: true });
+	writeFileSync(join(outputDir, "index.html"), html, "utf8");
 
-	// Generate HTML
-	const html = renderDashboard(dataModel);
-
-	// Write HTML - remove WebSocket script for static version
-	const staticHtml = html.replace(
-		/<script src="\/client\.js"><\/script>/,
-		'<script>/* Static version - no live reload */</script>',
-	);
-
-	writeFileSync(join(outputDir, 'index.html'), staticHtml, 'utf8');
-
-	// Copy public assets
-	const publicFiles = ['styles.css'];
-	for (const file of publicFiles) {
+	for (const file of ["styles.css", "client.js"]) {
 		const src = join(PUBLIC_DIR, file);
-		if (existsSync(src)) {
-			copyFileSync(src, join(outputDir, file));
-		}
+		if (existsSync(src)) copyFileSync(src, join(outputDir, file));
 	}
 
-	const { aggregator } = dataModel;
-	const summary = aggregator.getSummary();
-	if (summary.warnings.length > 0) {
-		console.log(`\nWarnings (${summary.warnings.length}):`);
-		for (const w of summary.warnings) {
-			console.log(`  - ${w.source}: ${w.message}`);
-		}
+	if (model.warnings.length > 0) {
+		console.log(`\nWarnings (${model.warnings.length}):`);
+		for (const warning of model.warnings) console.log(`  - ${warning}`);
 	}
 
-	console.log(`\nStatic site generated: ${outputDir}/index.html`);
+	console.log(`\nStatic site generated: ${join(outputDir, "index.html")}`);
 }

@@ -1,4 +1,4 @@
-import { createServer } from 'node:net';
+import { createServer } from "node:net";
 
 const DEFAULT_PORT = 4000;
 const MAX_ATTEMPTS = 10;
@@ -34,9 +34,9 @@ export async function findAvailablePort(preferredPort = null) {
 function isPortAvailable(port) {
 	return new Promise((resolve) => {
 		const server = createServer();
-		server.listen(port, '127.0.0.1', () => {
+		server.listen(port, "127.0.0.1", () => {
 			server.close(() => resolve(true));
 		});
-		server.on('error', () => resolve(false));
+		server.on("error", () => resolve(false));
 	});
 }

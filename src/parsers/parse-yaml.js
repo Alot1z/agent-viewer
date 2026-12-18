@@ -1,6 +1,6 @@
-import { readFileSync } from 'node:fs';
-import yaml from 'js-yaml';
-import { createResult, errorResult } from './result-type.js';
+import { readFileSync } from "node:fs";
+import yaml from "js-yaml";
+import { createResult, errorResult } from "./result-type.js";
 
 /**
  * Parse a YAML file and return Result type.
@@ -11,7 +11,7 @@ import { createResult, errorResult } from './result-type.js';
  */
 export function parseYaml(filePath) {
 	try {
-		const content = readFileSync(filePath, 'utf8');
+		const content = readFileSync(filePath, "utf8");
 		return parseYamlContent(content, filePath);
 	} catch (error) {
 		return errorResult(error, [`Failed to read ${filePath}`]);
@@ -24,10 +24,10 @@ export function parseYaml(filePath) {
  * @param {string} source - Source identifier for error messages
  * @returns {{data: object|null, errors: Error[], warnings: string[]}}
  */
-export function parseYamlContent(content, source = 'unknown') {
+export function parseYamlContent(content, source = "unknown") {
 	try {
 		const docs = yaml.loadAll(content);
-		const nonNull = docs.filter(d => d !== undefined && d !== null);
+		const nonNull = docs.filter((d) => d !== undefined && d !== null);
 
 		if (nonNull.length === 0) {
 			return createResult(null, [], [`Empty YAML content in ${source}`]);

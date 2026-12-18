@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs';
-import { createResult, errorResult } from './result-type.js';
+import { readFileSync } from "node:fs";
+import { createResult, errorResult } from "./result-type.js";
 
 /**
  * Parse a CSV file into an array of objects.
@@ -10,7 +10,7 @@ import { createResult, errorResult } from './result-type.js';
  */
 export function parseCsv(filePath) {
 	try {
-		const content = readFileSync(filePath, 'utf8');
+		const content = readFileSync(filePath, "utf8");
 		return parseCsvContent(content, filePath);
 	} catch (error) {
 		return errorResult(error, [`Failed to read ${filePath}`]);
@@ -23,13 +23,13 @@ export function parseCsv(filePath) {
  * @param {string} source - Source identifier for error messages
  * @returns {{data: object[]|null, errors: Error[], warnings: string[]}}
  */
-export function parseCsvContent(content, source = 'unknown') {
+export function parseCsvContent(content, source = "unknown") {
 	const warnings = [];
 
 	try {
-		const lines = content.split(/\r?\n/).filter((line) => line.trim() !== '');
+		const lines = content.split(/\r?\n/).filter((line) => line.trim() !== "");
 		if (lines.length === 0) {
-			return createResult([], [], ['Empty CSV file']);
+			return createResult([], [], ["Empty CSV file"]);
 		}
 
 		const headers = parseCsvLine(lines[0]);
@@ -46,11 +46,11 @@ export function parseCsvContent(content, source = 'unknown') {
 					`Row ${i + 1} in ${source}: expected ${headers.length} columns, got ${values.length}`,
 				);
 				// Pad or truncate to match headers
-				while (values.length < headers.length) values.push('');
+				while (values.length < headers.length) values.push("");
 			}
 			const row = {};
 			for (let j = 0; j < headers.length; j++) {
-				row[headers[j]] = values[j] || '';
+				row[headers[j]] = values[j] || "";
 			}
 			rows.push(row);
 		}
@@ -68,7 +68,7 @@ export function parseCsvContent(content, source = 'unknown') {
  */
 function parseCsvLine(line) {
 	const fields = [];
-	let current = '';
+	let current = "";
 	let inQuotes = false;
 
 	for (let i = 0; i < line.length; i++) {
@@ -87,9 +87,9 @@ function parseCsvLine(line) {
 		} else {
 			if (char === '"') {
 				inQuotes = true;
-			} else if (char === ',') {
+			} else if (char === ",") {
 				fields.push(current.trim());
-				current = '';
+				current = "";
 			} else {
 				current += char;
 			}

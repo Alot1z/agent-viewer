@@ -1,0 +1,26 @@
+{
+	"schema": "agent-viewer/status@1",
+	"project": "Aurora Notes",
+	"summary": "Fictional note-taking app. The editor and sync loop are done; search indexing is next.",
+	"status": "active",
+	"percent": 72,
+	"updatedAt": "2026-12-18T09:30:00Z",
+	"tasks": { "done": 18, "total": 25 },
+	"agents": [
+		{
+			"name": "planner",
+			"role": "planning",
+			"state": "idle",
+			"task": "Waiting for the next milestone brief",
+			"updatedAt": "2026-12-18T09:30:00Z"
+		},
+		{
+			"name": "builder",
+			"role": "implementation",
+			"state": "running",
+			"task": "Add search index rebuild on save",
+			"startedAt": "2026-12-18T08:10:00Z",
+			"updatedAt": "2026-12-18T09:42:00Z"
+		}
+	]
+}

@@ -1,31 +1,41 @@
-import { loadIntegrationsConfig, saveGitHubIntegration, toPublicGitHubIntegration } from '../integration-store.js';
-import { GitHubApiError, GitHubClient } from './github-client.js';
-import { buildExistingIssuesMap, diffGitHubIssue, mapProjectToGitHubItems, parseBmadMarker, planGitHubSync } from './github-mapper.js';
+import {
+	loadIntegrationsConfig,
+	saveGitHubIntegration,
+	toPublicGitHubIntegration,
+} from "../integration-store.js";
+import { GitHubApiError, GitHubClient } from "./github-client.js";
+import {
+	buildExistingIssuesMap,
+	diffGitHubIssue,
+	mapProjectToGitHubItems,
+	parseBmadMarker,
+	planGitHubSync,
+} from "./github-mapper.js";
 
 export function validateGitHubIntegrationConfig(config) {
-	if (!config || typeof config !== 'object') {
-		throw new Error('GitHub integration config is required');
+	if (!config || typeof config !== "object") {
+		throw new Error("GitHub integration config is required");
 	}
 
 	const normalizedRepo = normalizeGitHubRepositoryInput(config.owner, config.repo);
 	if (!normalizedRepo.owner || !normalizedRepo.repo) {
-		throw new Error('GitHub owner and repo are required');
+		throw new Error("GitHub owner and repo are required");
 	}
 
-	const token = typeof config.token === 'string' ? config.token.trim() : '';
-	const tokenEnvVar = typeof config.tokenEnvVar === 'string' ? config.tokenEnvVar.trim() : '';
+	const token = typeof config.token === "string" ? config.token.trim() : "";
+	const tokenEnvVar = typeof config.tokenEnvVar === "string" ? config.tokenEnvVar.trim() : "";
 	if (!token && !tokenEnvVar) {
-		throw new Error('A GitHub token is required');
+		throw new Error("A GitHub token is required");
 	}
 
 	return {
-		provider: 'github',
+		provider: "github",
 		owner: normalizedRepo.owner,
 		repo: normalizedRepo.repo,
 		...(token ? { token } : {}),
 		...(tokenEnvVar ? { tokenEnvVar } : {}),
 		project: config.project || null,
-		mode: 'issues',
+		mode: "issues",
 		connectedAt: config.connectedAt || new Date().toISOString(),
 	};
 }
@@ -44,7 +54,9 @@ export async function connectGitHubIntegration(projectRoot, config) {
 			await client.enableIssues();
 		} catch (error) {
 			if (error instanceof GitHubApiError && (error.status === 403 || error.status === 404)) {
-				throw new Error(`Issues are disabled in "${nextConfig.owner}/${nextConfig.repo}" and this token could not enable them automatically. Enable Issues in the repository settings or use a token with repository admin access.`);
+				throw new Error(
+					`Issues are disabled in "${nextConfig.owner}/${nextConfig.repo}" and this token could not enable them automatically. Enable Issues in the repository settings or use a token with repository admin access.`,
+				);
 			}
 			throw error;
 		}
@@ -92,9 +104,16 @@ export async function syncGitHubProject(projectRoot, projectData) {
 	const client = createGitHubClient(config);
 	const desiredItems = mapProjectToGitHubItems(projectData);
 	const issueSync = await syncGitHubIssues(client, desiredItems);
-	const projectSync = await syncGitHubProjectBoard(projectRoot, config, client, desiredItems, issueSync.issueMap, {
-		projectTitle: getGitHubProjectTitle(config),
-	});
+	const projectSync = await syncGitHubProjectBoard(
+		projectRoot,
+		config,
+		client,
+		desiredItems,
+		issueSync.issueMap,
+		{
+			projectTitle: getGitHubProjectTitle(config),
+		},
+	);
 
 	return {
 		config: toPublicGitHubIntegration(projectSync.config),
@@ -116,16 +135,25 @@ export async function syncGitHubStatusForStory(projectRoot, projectData, storyId
 		throw new Error(`Story "${storyId}" is not available in the current BMAD project`);
 	}
 
-	const relatedItems = desiredItems.filter((item) => item.bmadId === storyBmadId || item.bmadId === `epic:${storyItem.epicNum}`);
+	const relatedItems = desiredItems.filter(
+		(item) => item.bmadId === storyBmadId || item.bmadId === `epic:${storyItem.epicNum}`,
+	);
 	const issueSync = await syncSubsetOfGitHubIssues(client, relatedItems);
 
 	let nextConfig = config;
 	let project = null;
 	if (config.project?.id || config.project?.title) {
-		const projectSync = await syncGitHubProjectBoard(projectRoot, config, client, relatedItems, issueSync.issueMap, {
-			projectTitle: config.project?.title || getGitHubProjectTitle(config),
-			createIfMissing: true,
-		});
+		const projectSync = await syncGitHubProjectBoard(
+			projectRoot,
+			config,
+			client,
+			relatedItems,
+			issueSync.issueMap,
+			{
+				projectTitle: config.project?.title || getGitHubProjectTitle(config),
+				createIfMissing: true,
+			},
+		);
 		nextConfig = projectSync.config;
 		project = projectSync.project;
 	}
@@ -143,8 +171,8 @@ export function hasGitHubIntegration(projectRoot) {
 }
 
 export function normalizeGitHubRepositoryInput(ownerInput, repoInput) {
-	const owner = String(ownerInput || '').trim();
-	const repo = String(repoInput || '').trim();
+	const owner = String(ownerInput || "").trim();
+	const repo = String(repoInput || "").trim();
 
 	if (repo) {
 		const repoMatch = parseGitHubRepoReference(repo);
@@ -170,12 +198,12 @@ export function pickGitHubProjectStatusOption(options, bmadStatus) {
 	}));
 
 	const candidateNames = {
-		backlog: ['Backlog', 'Todo', 'To do'],
-		'ready-for-dev': ['Ready for Dev', 'Ready', 'Todo', 'To do'],
-		'in-progress': ['In Progress', 'Working', 'Doing'],
-		review: ['Review', 'In Progress', 'Working'],
-		done: ['Done', 'Complete', 'Completed'],
-	}[bmadStatus] || ['Todo'];
+		backlog: ["Backlog", "Todo", "To do"],
+		"ready-for-dev": ["Ready for Dev", "Ready", "Todo", "To do"],
+		"in-progress": ["In Progress", "Working", "Doing"],
+		review: ["Review", "In Progress", "Working"],
+		done: ["Done", "Complete", "Completed"],
+	}[bmadStatus] || ["Todo"];
 
 	for (const candidateName of candidateNames) {
 		const normalizedCandidate = normalizeStatusName(candidateName);
@@ -189,7 +217,7 @@ export function pickGitHubProjectStatusOption(options, bmadStatus) {
 function getGitHubIntegrationOrThrow(projectRoot) {
 	const config = loadIntegrationsConfig(projectRoot);
 	if (!config.github) {
-		throw new Error('GitHub integration is not connected yet');
+		throw new Error("GitHub integration is not connected yet");
 	}
 	return config.github;
 }
@@ -281,12 +309,27 @@ async function syncSubsetOfGitHubIssues(client, desiredItems) {
 	};
 }
 
-async function syncGitHubProjectBoard(projectRoot, config, client, desiredItems, issueMap, options = {}) {
-	const ensured = await ensureGitHubProject(projectRoot, config, client, options.projectTitle || getGitHubProjectTitle(config), options.createIfMissing !== false);
+async function syncGitHubProjectBoard(
+	projectRoot,
+	config,
+	client,
+	desiredItems,
+	issueMap,
+	options = {},
+) {
+	const ensured = await ensureGitHubProject(
+		projectRoot,
+		config,
+		client,
+		options.projectTitle || getGitHubProjectTitle(config),
+		options.createIfMissing !== false,
+	);
 	const projectInfo = ensured.projectInfo;
 	const statusField = findGitHubProjectStatusField(projectInfo.fields?.nodes || []);
 	if (!statusField) {
-		throw new Error(`GitHub Project "${projectInfo.title}" does not have a Status field that can be updated.`);
+		throw new Error(
+			`GitHub Project "${projectInfo.title}" does not have a Status field that can be updated.`,
+		);
 	}
 
 	const projectItems = buildGitHubProjectItemMap(projectInfo.items?.nodes || []);
@@ -319,11 +362,19 @@ async function syncGitHubProjectBoard(projectRoot, config, client, desiredItems,
 			});
 		}
 
-		const desiredOption = pickGitHubProjectStatusOption(statusField.options || [], desiredItem.bmadStatus);
+		const desiredOption = pickGitHubProjectStatusOption(
+			statusField.options || [],
+			desiredItem.bmadStatus,
+		);
 		if (!desiredOption) continue;
 		if (projectItem.statusOptionId === desiredOption.id) continue;
 
-		await client.updateProjectV2ItemStatus(projectInfo.id, projectItem.id, statusField.id, desiredOption.id);
+		await client.updateProjectV2ItemStatus(
+			projectInfo.id,
+			projectItem.id,
+			statusField.id,
+			desiredOption.id,
+		);
 		projectItem.statusOptionId = desiredOption.id;
 		projectItem.statusName = desiredOption.name;
 		applied.updatedStatus.push({
@@ -371,7 +422,7 @@ async function ensureGitHubProject(projectRoot, config, client, projectTitle, cr
 	}
 
 	if (!projectInfo) {
-		throw new Error('GitHub Project board is not configured yet');
+		throw new Error("GitHub Project board is not configured yet");
 	}
 
 	const nextConfig = {
@@ -394,7 +445,7 @@ function buildGitHubProjectItemMap(items) {
 	const map = new Map();
 
 	for (const item of items) {
-		const body = item.content?.body || '';
+		const body = item.content?.body || "";
 		const bmadId = parseBmadMarker(body);
 		if (!bmadId) continue;
 
@@ -409,7 +460,7 @@ function buildGitHubProjectItemMap(items) {
 }
 
 function findGitHubProjectStatusField(fields) {
-	return fields.find((field) => field && field.name === 'Status' && Array.isArray(field.options));
+	return fields.find((field) => field && field.name === "Status" && Array.isArray(field.options));
 }
 
 function getGitHubProjectTitle(config) {
@@ -429,11 +480,15 @@ function resolveGitHubToken(config) {
 }
 
 function normalizeStatusName(value) {
-	return String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+	return String(value || "")
+		.toLowerCase()
+		.replace(/[^a-z0-9]+/g, "");
 }
 
 function parseGitHubRepoReference(value) {
-	const cleaned = String(value || '').trim().replace(/\/+$/, '');
+	const cleaned = String(value || "")
+		.trim()
+		.replace(/\/+$/, "");
 	if (!cleaned) return null;
 
 	const urlMatch = cleaned.match(/^https?:\/\/github\.com\/([^\/\s]+)\/([^\/\s?#]+)$/i);

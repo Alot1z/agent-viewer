@@ -1,7 +1,7 @@
-import { readFileSync } from 'node:fs';
-import { marked } from 'marked';
-import yaml from 'js-yaml';
-import { createResult, errorResult } from './result-type.js';
+import { readFileSync } from "node:fs";
+import yaml from "js-yaml";
+import { marked } from "marked";
+import { createResult, errorResult } from "./result-type.js";
 
 // Configure marked for security
 marked.setOptions({
@@ -17,7 +17,7 @@ marked.setOptions({
  */
 export function parseMarkdown(filePath) {
 	try {
-		const content = readFileSync(filePath, 'utf8');
+		const content = readFileSync(filePath, "utf8");
 		return parseMarkdownContent(content, filePath);
 	} catch (error) {
 		return errorResult(error, [`Failed to read ${filePath}`]);
@@ -30,7 +30,7 @@ export function parseMarkdown(filePath) {
  * @param {string} source - Source identifier for error messages
  * @returns {{data: {html: string, frontmatter: object|null, raw: string}|null, errors: Error[], warnings: string[]}}
  */
-export function parseMarkdownContent(content, source = 'unknown') {
+export function parseMarkdownContent(content, source = "unknown") {
 	try {
 		// Extract frontmatter if present
 		let frontmatter = null;

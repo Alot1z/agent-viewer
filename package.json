@@ -1,33 +1,24 @@
 {
-	"name": "bmad-viewer",
-	"version": "0.3.6",
-	"description": "Visual dashboard for BMAD (Boring Maintainable Agile Development) projects. Wiki browser + sprint status viewer with live reload.",
+	"name": "agent-viewer",
+	"version": "0.4.0",
+	"description": "Real-time local viewer for agent projects, plans and status. Reads files on disk and reloads live.",
 	"type": "module",
 	"bin": {
-		"bmad-viewer": "./bin/cli.js"
+		"agent-viewer": "./bin/cli.js"
 	},
-	"files": [
-		"bin",
-		"src",
-		"public",
-		"example-data",
-		".claude",
-		"LICENSE",
-		"README.md"
-	],
+	"files": ["bin", "src", "public", "example-data", "LICENSE", "README.md"],
 	"engines": {
 		"node": ">=18.0.0"
 	},
 	"repository": {
 		"type": "git",
-		"url": "git+https://github.com/CamiloValderramaGonzalez/bmad-viewer.git"
+		"url": "git+https://github.com/Alot1z/agent-viewer.git"
 	},
-	"homepage": "https://github.com/CamiloValderramaGonzalez/bmad-viewer#readme",
+	"homepage": "https://github.com/Alot1z/agent-viewer#readme",
 	"bugs": {
-		"url": "https://github.com/CamiloValderramaGonzalez/bmad-viewer/issues"
+		"url": "https://github.com/Alot1z/agent-viewer/issues"
 	},
 	"dependencies": {
-		"bmad-viewer": "^0.3.4",
 		"chokidar": "^4.0.1",
 		"fuse.js": "^7.0.0",
 		"js-yaml": "^4.1.0",
@@ -40,24 +31,21 @@
 	"scripts": {
 		"test": "node --test",
 		"lint": "biome check .",
-		"format": "biome format --write ."
+		"format": "biome format --write .",
+		"pack:check": "npm pack --dry-run"
 	},
 	"keywords": [
-		"bmad",
-		"bmad-method",
-		"bmad-viewer",
-		"agile",
+		"agent",
+		"agent-projects",
 		"dashboard",
 		"cli",
 		"viewer",
-		"wiki",
-		"sprint",
-		"kanban",
+		"plans",
+		"status",
 		"markdown",
 		"project-management",
-		"claude-code",
-		"ai-development"
+		"local-first"
 	],
-	"author": "Camilo Valderrama",
+	"author": "Agent Viewer contributors",
 	"license": "MIT"
 }

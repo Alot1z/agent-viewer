@@ -1,4 +1,4 @@
-import { join, resolve, normalize, relative, extname, basename, dirname } from 'node:path';
+import { basename, dirname, extname, join, normalize, relative, resolve } from "node:path";
 
 /**
  * Normalize path separators for cross-platform compatibility.
@@ -6,7 +6,7 @@ import { join, resolve, normalize, relative, extname, basename, dirname } from '
  * @returns {string}
  */
 export function normalizePath(filePath) {
-	return normalize(filePath).replace(/\\/g, '/');
+	return normalize(filePath).replace(/\\/g, "/");
 }
 
 /**

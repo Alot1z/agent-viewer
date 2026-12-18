@@ -1,4 +1,4 @@
-import { WebSocketServer } from 'ws';
+import { WebSocketServer } from "ws";
 
 /** @type {import('ws').WebSocketServer|null} */
 let wss = null;
@@ -10,8 +10,8 @@ let wss = null;
 export function attachWebSocket(server) {
 	wss = new WebSocketServer({ server });
 
-	wss.on('connection', (ws) => {
-		ws.on('error', () => {});
+	wss.on("connection", (ws) => {
+		ws.on("error", () => {});
 	});
 }
 
@@ -23,12 +23,13 @@ export function broadcastChange(changedPaths) {
 	if (!wss) return;
 
 	const message = JSON.stringify({
-		type: 'file-changed',
+		type: "file-changed",
 		paths: changedPaths,
 	});
 
 	for (const client of wss.clients) {
-		if (client.readyState === 1) { // WebSocket.OPEN
+		if (client.readyState === 1) {
+			// WebSocket.OPEN
 			client.send(message);
 		}
 	}

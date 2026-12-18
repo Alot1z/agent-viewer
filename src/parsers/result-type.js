@@ -32,6 +32,6 @@ export function successResult(data, warnings = []) {
  * @returns {{data: null, errors: Error[], warnings: string[]}}
  */
 export function errorResult(error, warnings = []) {
-	const err = typeof error === 'string' ? new Error(error) : error;
+	const err = typeof error === "string" ? new Error(error) : error;
 	return createResult(null, [err], warnings);
 }

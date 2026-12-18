@@ -1,99 +1,122 @@
-# bmad-viewer
+# Agent Viewer
 
-**Stop wasting tokens asking "where am I?"** — see your BMAD project status, browse the full agent/workflow catalog, and search everything with Ctrl+K. Zero tokens, zero config.
+**See where every agent project is in one local page, without spending tokens.**
 
-![bmad-viewer demo](./docs/demo.gif)
+Agent Viewer reads the files your agent projects already write on disk: reports, tasks, blockers, plan markdown, task indexes and small status files. It shows them in one dashboard that reloads live when files change.
 
 ## The problem
 
-BMAD is powerful — 21 agents, 43 workflows, hundreds of resources. But:
+- You run several agent projects and forget where each one stopped.
+- Asking an agent "where am I?" costs tokens and gives a chat answer, not a map.
+- Plans, blockers and evidence are spread over folders, markdown files and TSV indexes.
+- You want one page that shows status and progress across the whole workspace.
 
-- **New users** face 500+ markdown files with no map
-- **Active developers** burn tokens every morning asking the agent "where did I leave off?"
-- **Non-technical stakeholders** can't see project progress without opening a terminal
-- **Solo devs** don't know half the capabilities BMAD offers
-
-bmad-viewer fixes all of that with a single command.
+Agent Viewer shows all of that from plain files. It does not care which agent or harness wrote them.
 
 ## Quick start
 
-**From Claude Code** — just type:
-
-```
-/viewer
-```
-
-The package includes a `/viewer` slash command that auto-installs as a skill. Claude launches the dashboard for you in the background.
-
-**From terminal:**
+From the package:
 
 ```bash
-npx bmad-viewer
+npx agent-viewer --path ./example-data
 ```
 
-Auto-detects your `_bmad/` folder, opens your browser, dashboard ready.
+From a checkout:
 
-**From VS Code:**
+```bash
+npm install
+node bin/cli.js --path ./example-data
+```
 
-[BMAD Sprint Brief](./apps/vscode-extension/README.md) groups sprint stories by status in the VS Code Explorer and generates a Markdown handoff.
+Then open the URL that the terminal prints (default `http://localhost:4000`). Press `o` to open the browser again and `q` to stop the server.
 
-## What you get
+Your own workspace:
 
-**Wiki / Catalog** — Browse all BMAD modules (Core, BMB, BMM, CIS) with a navigable sidebar. Click any agent or workflow to read its full description rendered as clean HTML.
+```bash
+node bin/cli.js --path /path/to/workspace
+```
 
-**Project Viewer** — Sprint status at a glance: stats boxes + kanban columns (Pending → In Progress → Done). Reads directly from your `sprint-status.yaml`. Auto-refreshes when files change on disk.
+Or put a `.agent-viewer.json` file in a folder and run `node bin/cli.js` there:
 
-**Fuzzy Search (Ctrl+K)** — Find any agent, workflow, or tool instantly. Tolerates typos. You type "brainstrom", you get "brainstorming".
+```json
+{
+  "name": "My Workspace",
+  "projects": ["project-a", "project-b"]
+}
+```
 
-**Dark/Light theme** — Respects your OS preference, toggle manually anytime. Persists across sessions.
+## What you see
 
-## Who is this for
+- **Overview** — every project with status, percent done, last activity, git branch and dirty count.
+- **Project view** — reports (`REPORT.md`, `TASKS.md`, `BLOCKERS.md`, `EVIDENCE.md`, `STATUS.md`), task checklist, blocker list, percent done and git state.
+- **Plans and units** — plan markdown, `UNITS-INDEX.tsv` tables and a detail view for any unit or pixel by id. Filter units as you type.
+- **Agent activity** — what each agent is doing now, from the status files.
+- **Catalog** — skills (`SKILL.md`) and workflows found in the workspace.
+- **Ctrl+K search** — fuzzy search across projects, reports, plans, units, agents, skills and workflows.
+- **Dark and light theme** — follows the system theme, toggles in the header, saved in the browser.
+- **Static export** — write the whole dashboard to HTML files with `--output`, no server needed.
 
-| You are... | You get... |
-|------------|-----------|
-| New to BMAD | A visual map of everything BMAD offers — no more guessing which agent does what |
-| A developer mid-sprint | Sprint dashboard on your second monitor, always up to date, zero tokens spent |
-| A solo dev | Discover workflows you didn't know existed via search |
-| A stakeholder | A shareable link with project progress — no terminal needed |
-| An open source contributor | A complete catalog to understand how BMAD fits together |
+Missing files show an honest "No data yet" state. Nothing is invented.
+
+## Status file format
+
+Add an optional `.agent-status.json` (or `agent-status.json`) file to a project folder:
+
+```json
+{
+  "schema": "agent-viewer/status@1",
+  "project": "Aurora Notes",
+  "summary": "Short plain text about the project.",
+  "status": "active",
+  "percent": 72,
+  "updatedAt": "2026-12-18T09:30:00Z",
+  "tasks": { "done": 18, "total": 25 },
+  "agents": [
+    {
+      "name": "builder",
+      "role": "implementation",
+      "state": "running",
+      "task": "Add search index rebuild on save",
+      "updatedAt": "2026-12-18T09:42:00Z"
+    }
+  ]
+}
+```
+
+All fields are optional. Unknown extra fields are kept. Invalid values show a warning in the dashboard. The full schema is in [docs/STATUS-FORMAT.md](./docs/STATUS-FORMAT.md).
+
+Percent done comes from the status file `percent`, then `tasks`, then a `UNITS-INDEX.tsv` index, then `TASKS.md` checkboxes. The dashboard says which source it used.
 
 ## CLI options
 
 ```
-bmad-viewer [options]
+agent-viewer [options]
 
-Options:
-  --port <number>       Custom port (default: auto-detect from 3000)
-  --path <directory>    Path to BMAD project (default: auto-detect _bmad/ in cwd)
-  --output <directory>  Generate static HTMLs (no server)
-  --no-open             Don't open browser automatically
-  --version             Show version
-  --help                Show help
+  --path <dir>          Workspace root (default: config file or current directory)
+  --config <file>       Workspace config file (default: .agent-viewer.json)
+  --port, -p <port>     Set server port (default: auto-detect from 4000)
+  --output, -o <dir>    Generate a static HTML export (no server)
+  --no-open             Don't open the browser automatically
+  --version, -v         Show version number
+  --help, -h            Show help message
 ```
 
 ## How it works
 
-bmad-viewer reads the files BMAD already generates — CSV manifests, YAML configs, Markdown docs — and renders them as a local HTML dashboard. The filesystem is the database. No backend, no data entry, no sync.
+Agent Viewer reads your workspace files and renders them as one local page. The filesystem is the database. There is no backend service, no database, no data entry and no sync.
 
-When you edit a file, a file watcher detects the change and pushes an update to your browser via WebSocket. The dashboard refreshes automatically.
+- A workspace has project folders. A folder counts as a project when it has a report file, status file, plan folder, `UNITS-INDEX.tsv`, `PLAN.md` or `.git`. A config file can list projects explicitly.
+- Git state is read with `git` when the project folder is inside a repository. Without git, the dashboard says "No git data yet".
+- A file watcher watches the workspace. When a file changes, the page rebuilds and reloads in the browser over WebSocket.
+- Static export writes `index.html`, `styles.css` and `client.js` to the output folder.
 
 ## Requirements
 
-- Node.js 18+ (LTS)
-- A project with BMAD installed (`_bmad/` folder)
-
-## Try without a BMAD project
-
-```bash
-npx bmad-viewer --path ./node_modules/bmad-viewer/example-data
-```
-
-Bundled example data lets you explore the dashboard without a real project.
-
-## Contributing
-
-Issues and PRs welcome at [github.com/CamiloValderramaGonzalez/bmad-viewer](https://github.com/CamiloValderramaGonzalez/bmad-viewer).
+- Node.js 18 or newer
+- Plain files. Git is optional.
 
 ## License
 
-MIT
+MIT. See [LICENSE](./LICENSE).
+
+Forked from CamiloValderramaGonzalez/bmad-viewer (MIT).

@@ -1,13 +1,13 @@
-import { describe, it } from 'node:test';
-import assert from 'node:assert/strict';
-import { resolve } from 'node:path';
-import { startServer } from '../../src/server/http-server.js';
+import assert from "node:assert/strict";
+import { resolve } from "node:path";
+import { describe, it } from "node:test";
+import { startServer } from "../../src/server/http-server.js";
 
-describe('startServer', () => {
-	it('starts in embedded mode and serves dashboard HTML', async () => {
+describe("startServer", () => {
+	it("starts in embedded mode and serves dashboard HTML", async () => {
 		const handle = await startServer({
 			port: 4300,
-			bmadDir: resolve('example-data'),
+			bmadDir: resolve("example-data"),
 			open: false,
 			interactive: false,
 			attachProcessHandlers: false,

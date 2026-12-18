@@ -1,5 +1,5 @@
-const GITHUB_API_BASE = 'https://api.github.com';
-const GITHUB_GRAPHQL_API = 'https://api.github.com/graphql';
+const GITHUB_API_BASE = "https://api.github.com";
+const GITHUB_GRAPHQL_API = "https://api.github.com/graphql";
 
 export class GitHubClient {
 	constructor({ owner, repo, token }) {
@@ -14,7 +14,7 @@ export class GitHubClient {
 
 	async enableIssues() {
 		return this.request(`/repos/${this.owner}/${this.repo}`, {
-			method: 'PATCH',
+			method: "PATCH",
 			body: JSON.stringify({ has_issues: true }),
 		});
 	}
@@ -24,7 +24,9 @@ export class GitHubClient {
 		let page = 1;
 
 		while (true) {
-			const batch = await this.requestIssuesEndpoint(`/repos/${this.owner}/${this.repo}/issues?state=all&per_page=100&page=${page}`);
+			const batch = await this.requestIssuesEndpoint(
+				`/repos/${this.owner}/${this.repo}/issues?state=all&per_page=100&page=${page}`,
+			);
 			const filtered = batch.filter((item) => !item.pull_request);
 			issues.push(...filtered.map(mapIssueFromApi));
 
@@ -37,7 +39,7 @@ export class GitHubClient {
 
 	async createIssue(issue) {
 		const created = await this.requestIssuesEndpoint(`/repos/${this.owner}/${this.repo}/issues`, {
-			method: 'POST',
+			method: "POST",
 			body: JSON.stringify({
 				title: issue.title,
 				body: issue.body,
@@ -48,23 +50,29 @@ export class GitHubClient {
 	}
 
 	async updateIssue(issueNumber, issue) {
-		const updated = await this.requestIssuesEndpoint(`/repos/${this.owner}/${this.repo}/issues/${issueNumber}`, {
-			method: 'PATCH',
-			body: JSON.stringify({
-				title: issue.title,
-				body: issue.body,
-				labels: issue.labels,
-				state: issue.state,
-			}),
-		});
+		const updated = await this.requestIssuesEndpoint(
+			`/repos/${this.owner}/${this.repo}/issues/${issueNumber}`,
+			{
+				method: "PATCH",
+				body: JSON.stringify({
+					title: issue.title,
+					body: issue.body,
+					labels: issue.labels,
+					state: issue.state,
+				}),
+			},
+		);
 		return mapIssueFromApi(updated);
 	}
 
 	async closeIssue(issueNumber) {
-		const closed = await this.requestIssuesEndpoint(`/repos/${this.owner}/${this.repo}/issues/${issueNumber}`, {
-			method: 'PATCH',
-			body: JSON.stringify({ state: 'closed' }),
-		});
+		const closed = await this.requestIssuesEndpoint(
+			`/repos/${this.owner}/${this.repo}/issues/${issueNumber}`,
+			{
+				method: "PATCH",
+				body: JSON.stringify({ state: "closed" }),
+			},
+		);
 		return mapIssueFromApi(closed);
 	}
 
@@ -79,8 +87,13 @@ export class GitHubClient {
 			try {
 				await this.enableIssues();
 			} catch (enableError) {
-				if (enableError instanceof GitHubApiError && (enableError.status === 403 || enableError.status === 404)) {
-					throw new Error(`Issues are disabled in "${this.owner}/${this.repo}" and the token could not enable them automatically. Enable Issues in the repository settings or use a token with repository admin access.`);
+				if (
+					enableError instanceof GitHubApiError &&
+					(enableError.status === 403 || enableError.status === 404)
+				) {
+					throw new Error(
+						`Issues are disabled in "${this.owner}/${this.repo}" and the token could not enable them automatically. Enable Issues in the repository settings or use a token with repository admin access.`,
+					);
 				}
 				throw enableError;
 			}
@@ -93,7 +106,9 @@ export class GitHubClient {
 		const ownerData = await this.queryProjectsOwner(title);
 		if (!ownerData) return null;
 
-		const project = (ownerData.projectsV2?.nodes || []).find((node) => !node.closed && node.title === title);
+		const project = (ownerData.projectsV2?.nodes || []).find(
+			(node) => !node.closed && node.title === title,
+		);
 		return project ? { ...project, ownerId: ownerData.id, ownerLogin: ownerData.login } : null;
 	}
 
@@ -211,29 +226,32 @@ export class GitHubClient {
 		const response = await fetch(`${GITHUB_API_BASE}${path}`, {
 			...init,
 			headers: {
-				Accept: 'application/vnd.github+json',
+				Accept: "application/vnd.github+json",
 				Authorization: `Bearer ${this.token}`,
-				'X-GitHub-Api-Version': '2022-11-28',
-				'Content-Type': 'application/json',
+				"X-GitHub-Api-Version": "2022-11-28",
+				"Content-Type": "application/json",
 				...(init.headers || {}),
 			},
 		});
 
 		if (!response.ok) {
 			const bodyText = await response.text();
-			throw new GitHubApiError(formatGitHubApiError({
-				status: response.status,
-				statusText: response.statusText,
-				bodyText,
-				owner: this.owner,
-				repo: this.repo,
-				path,
-			}), {
-				status: response.status,
-				statusText: response.statusText,
-				bodyText,
-				path,
-			});
+			throw new GitHubApiError(
+				formatGitHubApiError({
+					status: response.status,
+					statusText: response.statusText,
+					bodyText,
+					owner: this.owner,
+					repo: this.repo,
+					path,
+				}),
+				{
+					status: response.status,
+					statusText: response.statusText,
+					bodyText,
+					path,
+				},
+			);
 		}
 
 		return response.status === 204 ? null : response.json();
@@ -241,19 +259,20 @@ export class GitHubClient {
 
 	async graphql(query, variables = {}) {
 		const response = await fetch(GITHUB_GRAPHQL_API, {
-			method: 'POST',
+			method: "POST",
 			headers: {
-				Accept: 'application/vnd.github+json',
+				Accept: "application/vnd.github+json",
 				Authorization: `Bearer ${this.token}`,
-				'X-GitHub-Api-Version': '2022-11-28',
-				'Content-Type': 'application/json',
+				"X-GitHub-Api-Version": "2022-11-28",
+				"Content-Type": "application/json",
 			},
 			body: JSON.stringify({ query, variables }),
 		});
 
 		const payload = await response.json();
 		if (!response.ok || payload.errors?.length) {
-			const message = payload.errors?.map((error) => error.message).join('; ') || response.statusText;
+			const message =
+				payload.errors?.map((error) => error.message).join("; ") || response.statusText;
 			throw new Error(`GitHub GraphQL error: ${message}`);
 		}
 
@@ -302,7 +321,7 @@ export class GitHubClient {
 export class GitHubApiError extends Error {
 	constructor(message, details = {}) {
 		super(message);
-		this.name = 'GitHubApiError';
+		this.name = "GitHubApiError";
 		this.status = details.status;
 		this.statusText = details.statusText;
 		this.bodyText = details.bodyText;
@@ -315,20 +334,22 @@ function mapIssueFromApi(item) {
 		number: item.number,
 		nodeId: item.node_id || null,
 		title: item.title,
-		body: item.body || '',
+		body: item.body || "",
 		state: item.state,
-		labels: (item.labels || []).map((label) => typeof label === 'string' ? label : label.name).filter(Boolean),
+		labels: (item.labels || [])
+			.map((label) => (typeof label === "string" ? label : label.name))
+			.filter(Boolean),
 	};
 }
 
 function formatGitHubApiError({ status, statusText, bodyText, owner, repo, path }) {
 	const payload = tryParseJson(bodyText);
-	const apiMessage = payload && typeof payload.message === 'string' ? payload.message : '';
+	const apiMessage = payload && typeof payload.message === "string" ? payload.message : "";
 	const repoLabel = `${owner}/${repo}`;
 	const isRepositoryEndpoint = path === `/repos/${owner}/${repo}`;
 
 	if (status === 401) {
-		return 'GitHub rejected the token. Verify that the personal access token is valid and not expired.';
+		return "GitHub rejected the token. Verify that the personal access token is valid and not expired.";
 	}
 
 	if (status === 403) {
