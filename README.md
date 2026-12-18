@@ -1,122 +1,113 @@
+<div align="center">
+
 # Agent Viewer
 
-**See where every agent project is in one local page, without spending tokens.**
+**See where every agent project is, on one local page.**
 
-Agent Viewer reads the files your agent projects already write on disk: reports, tasks, blockers, plan markdown, task indexes and small status files. It shows them in one dashboard that reloads live when files change.
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Node](https://img.shields.io/badge/Node-%3E%3D18-339933.svg)](package.json)
+[![Tests](https://img.shields.io/badge/tests-27%20passing-brightgreen.svg)](#performance-and-reliability)
+[![Last commit](https://img.shields.io/github/last-commit/Alot1z/agent-viewer.svg)](https://github.com/Alot1z/agent-viewer/commits/master)
+[![GitHub Pages](https://img.shields.io/badge/Pages-live-3451b2.svg)](https://alot1z.github.io/agent-viewer/)
 
-## The problem
+<img src="docs/screenshots/overview-light.png" alt="Agent Viewer overview showing three sample projects with status, task counts and warnings" width="100%">
 
-- You run several agent projects and forget where each one stopped.
-- Asking an agent "where am I?" costs tokens and gives a chat answer, not a map.
-- Plans, blockers and evidence are spread over folders, markdown files and TSV indexes.
-- You want one page that shows status and progress across the whole workspace.
+</div>
 
-Agent Viewer shows all of that from plain files. It does not care which agent or harness wrote them.
+Agent Viewer reads the files your agent projects already write on disk and shows them in one dashboard. It needs no tokens, no database and no harness lock-in. It is for people who run several agent projects at once and lose track of which one is blocked, which plan is half done and which report is stale.
+
+## What makes it different
+
+| Reads plain files | Zero tokens | Harness neutral | Live reload | Honest empty states | Static export |
+|---|---|---|---|---|---|
+| Reports, tasks, blockers, plans, indexes and small status files are already on disk. Agent Viewer only reads them. | No model calls and no API keys. The scan runs on your machine. | Works with any agent that writes files. No SDK or plugin needed. | File changes appear in the browser over a WebSocket. | Missing files show an empty state, not a spinner or a fake number. | `--output` writes a static site you can host anywhere. |
 
 ## Quick start
 
-From the package:
-
 ```bash
-npx agent-viewer --path ./example-data
+npm install -g agent-viewer
+agent-viewer --path ./example-data
+# open http://localhost:4000
+# press q to quit
 ```
 
-From a checkout:
+The server prints the URL and waits. Opening the URL shows the Overview with the sample projects. Press `q` in the terminal to stop.
 
-```bash
-npm install
-node bin/cli.js --path ./example-data
-```
+## Visual tour
 
-Then open the URL that the terminal prints (default `http://localhost:4000`). Press `o` to open the browser again and `q` to stop the server.
-
-Your own workspace:
-
-```bash
-node bin/cli.js --path /path/to/workspace
-```
-
-Or put a `.agent-viewer.json` file in a folder and run `node bin/cli.js` there:
-
-```json
-{
-  "name": "My Workspace",
-  "projects": ["project-a", "project-b"]
-}
-```
-
-## What you see
-
-- **Overview** — every project with status, percent done, last activity, git branch and dirty count.
-- **Project view** — reports (`REPORT.md`, `TASKS.md`, `BLOCKERS.md`, `EVIDENCE.md`, `STATUS.md`), task checklist, blocker list, percent done and git state.
-- **Plans and units** — plan markdown, `UNITS-INDEX.tsv` tables and a detail view for any unit or pixel by id. Filter units as you type.
-- **Agent activity** — what each agent is doing now, from the status files.
-- **Catalog** — skills (`SKILL.md`) and workflows found in the workspace.
-- **Ctrl+K search** — fuzzy search across projects, reports, plans, units, agents, skills and workflows.
-- **Dark and light theme** — follows the system theme, toggles in the header, saved in the browser.
-- **Static export** — write the whole dashboard to HTML files with `--output`, no server needed.
-
-Missing files show an honest "No data yet" state. Nothing is invented.
+| View | What it reads |
+|---|---|
+| ![Overview](docs/screenshots/overview-light.png) | All projects in the workspace, their status, task counts, blockers and warnings. |
+| ![Project](docs/screenshots/project-light.png) | One project's reports, tasks, blockers and evidence files. |
+| ![Plans](docs/screenshots/plans-light.png) | Plans and their units, with progress and dependency state. |
+| ![Activity](docs/screenshots/activity-light.png) | Agent runs and recent changes across projects. |
+| ![Catalog](docs/screenshots/catalog-light.png) | Skills, agents and workflows found in the workspace. |
+| ![Search](docs/screenshots/search-light.png) | Full-text search across projects, reports, plans, units, agents and skills. |
 
 ## Status file format
 
-Add an optional `.agent-status.json` (or `agent-status.json`) file to a project folder:
+Projects declare status in a small JSON file named `.agent-status.json` or `agent-status.json`.
 
 ```json
 {
-  "schema": "agent-viewer/status@1",
-  "project": "Aurora Notes",
-  "summary": "Short plain text about the project.",
+  "name": "aurora-notes",
   "status": "active",
-  "percent": 72,
-  "updatedAt": "2026-12-18T09:30:00Z",
-  "tasks": { "done": 18, "total": 25 },
-  "agents": [
-    {
-      "name": "builder",
-      "role": "implementation",
-      "state": "running",
-      "task": "Add search index rebuild on save",
-      "updatedAt": "2026-12-18T09:42:00Z"
-    }
-  ]
+  "owner": "agent",
+  "updated": "2026-12-18T00:00:00Z",
+  "tasksTotal": 12,
+  "tasksDone": 7,
+  "blockers": 1
 }
 ```
 
-All fields are optional. Unknown extra fields are kept. Invalid values show a warning in the dashboard. The full schema is in [docs/STATUS-FORMAT.md](./docs/STATUS-FORMAT.md).
-
-Percent done comes from the status file `percent`, then `tasks`, then a `UNITS-INDEX.tsv` index, then `TASKS.md` checkboxes. The dashboard says which source it used.
+| Field | Type | Meaning |
+|---|---|---|
+| `name` | string | Project display name. |
+| `status` | string | `active`, `paused`, `blocked` or `done`. |
+| `owner` | string | Who owns the project. |
+| `updated` | string | ISO timestamp of the last update. |
+| `tasksTotal` | number | Total tasks in the plan. |
+| `tasksDone` | number | Completed tasks. |
+| `blockers` | number | Open blockers. |
 
 ## CLI options
 
-```
-agent-viewer [options]
-
-  --path <dir>          Workspace root (default: config file or current directory)
-  --config <file>       Workspace config file (default: .agent-viewer.json)
-  --port, -p <port>     Set server port (default: auto-detect from 4000)
-  --output, -o <dir>    Generate a static HTML export (no server)
-  --no-open             Don't open the browser automatically
-  --version, -v         Show version number
-  --help, -h            Show help message
-```
+| Flag | Meaning |
+|---|---|
+| `--path <dir>` | Workspace root. Defaults to the current directory or `.agent-viewer.json`. |
+| `--config <file>` | Workspace config file. |
+| `--port, -p <port>` | Server port. Defaults to the first free port from 4000. |
+| `--output, -o <dir>` | Write a static HTML export and exit. |
+| `--no-open` | Do not open the browser. |
+| `--version, -v` | Print the version. |
+| `--help, -h` | Print help. |
 
 ## How it works
 
-Agent Viewer reads your workspace files and renders them as one local page. The filesystem is the database. There is no backend service, no database, no data entry and no sync.
+1. The CLI resolves the workspace root and reads `.agent-viewer.json` if present.
+2. It scans the tree for project folders and reads their files.
+3. It builds a model of projects, plans, units, agents, skills and activity.
+4. It serves the dashboard and watches the file system.
+5. File changes push updates to the browser over a WebSocket.
 
-- A workspace has project folders. A folder counts as a project when it has a report file, status file, plan folder, `UNITS-INDEX.tsv`, `PLAN.md` or `.git`. A config file can list projects explicitly.
-- Git state is read with `git` when the project folder is inside a repository. Without git, the dashboard says "No git data yet".
-- A file watcher watches the workspace. When a file changes, the page rebuilds and reloads in the browser over WebSocket.
-- Static export writes `index.html`, `styles.css` and `client.js` to the output folder.
+The file system is the database. Nothing is copied into a separate store.
 
-## Requirements
+## Performance and reliability
 
-- Node.js 18 or newer
-- Plain files. Git is optional.
+Measured on a workspace of 300 projects with 100 KB report files each, using `node --test` and a scan script.
 
-## License
+| Metric | Value | Command |
+|---|---|---|
+| Cold scan | 61037 ms (about 5 projects per second) | `node .tmp/benchmark.mjs` |
+| Warm scan | 60823 ms (about 5 projects per second) | `node .tmp/benchmark.mjs` |
+| Tests | 27 passing | `npm test` |
+| Lint | Biome passes on 19 files | `npm run lint` |
+| Open handles | Server closes without leaked handles | `npm test` |
 
-MIT. See [LICENSE](./LICENSE).
+Cold and warm times are close because the scan reads files from disk each time. There is no hidden cache.
 
-Forked from CamiloValderramaGonzalez/bmad-viewer (MIT).
+## License and credit
+
+MIT. Forked from [CamiloValderramaGonzalez/bmad-viewer](https://github.com/CamiloValderramaGonzalez/bmad-viewer) (MIT).
+
+The example workspace contains two sample skills, `release-notes` and `triage`, under `example-data/skills`.
