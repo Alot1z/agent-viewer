@@ -16,6 +16,16 @@
 		"lineWidth": 100
 	},
 	"files": {
-		"ignore": ["node_modules", "example-data", "coverage", ".tmp", ".freebuff"]
+		"ignore": [
+			"node_modules",
+			"example-data",
+			"coverage",
+			".tmp",
+			".freebuff",
+			"src-tauri/target",
+			"src-tauri/gen",
+			"target",
+			"docs/screenshots"
+		]
 	}
 }

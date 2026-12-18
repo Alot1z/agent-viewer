@@ -1,0 +1,22 @@
+[package]
+name = "agent-viewer"
+version = "0.5.0"
+description = "Desktop viewer for agent projects"
+authors = ["Alot1z"]
+license = "MIT"
+edition = "2021"
+rust-version = "1.77"
+
+[lib]
+name = "agent_viewer_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = [] }
+notify = "6"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }

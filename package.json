@@ -1,56 +1,50 @@
 {
-  "name": "agent-viewer",
-  "version": "0.4.0",
-  "description": "Real-time local viewer for agent projects, plans and status. Reads files on disk and reloads live.",
-  "type": "module",
-  "bin": {
-    "agent-viewer": "./bin/cli.js"
-  },
-  "files": [
-    "bin",
-    "src",
-    "public",
-    "example-data",
-    "LICENSE",
-    "README.md"
-  ],
-  "engines": {
-    "node": ">=18.0.0"
-  },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/Alot1z/agent-viewer.git"
-  },
-  "homepage": "https://github.com/Alot1z/agent-viewer#readme",
-  "bugs": {
-    "url": "https://github.com/Alot1z/agent-viewer/issues"
-  },
-  "dependencies": {
-    "chokidar": "^4.0.1",
-    "marked": "^15.0.4",
-    "ws": "^8.19.0"
-  },
-  "devDependencies": {
-    "@biomejs/biome": "^1.9.4"
-  },
-  "scripts": {
-    "test": "node --test",
-    "lint": "biome check .",
-    "format": "biome format --write .",
-    "pack:check": "npm pack --dry-run"
-  },
-  "keywords": [
-    "agent",
-    "agent-projects",
-    "dashboard",
-    "cli",
-    "viewer",
-    "plans",
-    "status",
-    "markdown",
-    "project-management",
-    "local-first"
-  ],
-  "author": "Agent Viewer contributors",
-  "license": "MIT"
+	"name": "agent-viewer",
+	"version": "0.5.0",
+	"description": "Real-time local viewer for agent projects, plans and status. Reads files on disk and reloads live.",
+	"type": "module",
+	"bin": {
+		"agent-viewer": "./bin/cli.js"
+	},
+	"files": ["bin", "src", "public", "example-data", "LICENSE", "README.md"],
+	"engines": {
+		"node": ">=18.0.0"
+	},
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/Alot1z/agent-viewer.git"
+	},
+	"homepage": "https://github.com/Alot1z/agent-viewer#readme",
+	"bugs": {
+		"url": "https://github.com/Alot1z/agent-viewer/issues"
+	},
+	"dependencies": {
+		"chokidar": "^4.0.1",
+		"marked": "^15.0.4",
+		"ws": "^8.19.0"
+	},
+	"devDependencies": {
+		"@biomejs/biome": "^1.9.4"
+	},
+	"scripts": {
+		"test": "node --test",
+		"lint": "biome check .",
+		"format": "biome format --write .",
+		"pack:check": "npm pack --dry-run",
+		"tauri": "node scripts/tauri.mjs"
+	},
+	"keywords": [
+		"agent",
+		"agent-projects",
+		"dashboard",
+		"cli",
+		"viewer",
+		"plans",
+		"status",
+		"markdown",
+		"project-management",
+		"local-first"
+	],
+	"author": "Agent Viewer contributors",
+	"license": "MIT"
 }
