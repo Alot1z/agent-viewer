@@ -1,0 +1,4 @@
+{
+	"name": "Example Workspace",
+	"projects": ["aurora-notes", "beacon-ledger", "cinder-queue"]
+}

@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Viewer - see where every agent project is</title>
+<meta name="description" content="Agent Viewer is a local dashboard that reads agent project files on disk and shows status, plans and blockers in one page with live reload.">
+<style>
+:root{--bg:#f7f8fa;--panel:#ffffff;--text:#1c2333;--muted:#5c667a;--border:#e1e5ec;--accent:#3451b2;--accent-soft:#eef1fb;--ok:#0f9b6c;--warn:#b7791f;--shadow:0 1px 2px rgba(16,24,40,.06),0 8px 24px rgba(16,24,40,.05);--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text);line-height:1.6}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+.wrap{max-width:1040px;margin:0 auto;padding:0 24px}
+header.site{border-bottom:1px solid var(--border);background:rgba(247,248,250,.88);backdrop-filter:blur(8px);position:sticky;top:0;z-index:10}
+header.site .wrap{display:flex;align-items:center;justify-content:space-between;height:62px;gap:16px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;color:var(--text);font-size:1.02rem}
+.brand-mark{width:26px;height:26px;border-radius:7px;background:var(--accent);color:#fff;display:grid;place-items:center;font-size:.8rem;font-weight:700}
+nav.site a{color:var(--muted);font-size:.88rem;font-weight:500;margin-left:18px}
+nav.site a:hover{color:var(--accent);text-decoration:none}
+.hero{padding:76px 0 40px;text-align:center}
+.hero h1{font-size:clamp(2rem,4.4vw,3.1rem);line-height:1.12;letter-spacing:-.02em;font-weight:750}
+.hero p.lead{max-width:620px;margin:18px auto 0;color:var(--muted);font-size:1.08rem}
+.hero .cta{display:flex;justify-content:center;gap:12px;flex-wrap:wrap;margin-top:26px}
+.btn{display:inline-flex;align-items:center;gap:8px;padding:10px 18px;border-radius:8px;font-weight:600;font-size:.9rem;border:1px solid var(--border);background:var(--panel);color:var(--text)}
+.btn:hover{text-decoration:none;border-color:var(--accent);color:var(--accent)}
+.btn--primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn--primary:hover{background:#2a4394;border-color:#2a4394;color:#fff}
+.demo{margin:14px 0 54px}
+.window{background:var(--panel);border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow);overflow:hidden}
+.window-bar{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--border);background:#fbfcfe}
+.dot{width:9px;height:9px;border-radius:50%;background:#d7dce5}
+.window-url{margin-left:8px;font-family:var(--mono);font-size:.72rem;color:var(--muted);background:var(--bg);border:1px solid var(--border);border-radius:6px;padding:3px 10px}
+.mock{display:grid;grid-template-columns:176px 1fr;min-height:360px}
+.mock-side{border-right:1px solid var(--border);background:#fbfcfe;padding:14px 10px}
+.mock-side .side-title{font-size:.66rem;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:700;padding:0 8px 8px}
+.mock-nav{display:block;font-size:.8rem;padding:6px 9px;border-radius:6px;color:var(--muted);margin-bottom:2px}
+.mock-nav.active{background:var(--accent-soft);color:var(--accent);font-weight:600}
+.mock-main{padding:18px}
+.mock-top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+.mock-top h3{font-size:.98rem}
+.mock-search{font-size:.72rem;color:var(--muted);border:1px solid var(--border);border-radius:6px;padding:4px 10px;background:var(--bg)}
+.mock-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:14px}
+.kpi{background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:10px 12px}
+.kpi b{display:block;font-size:1.05rem}
+.kpi span{font-size:.66rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:600}
+.mock-grid{display:grid;grid-template-columns:1.1fr .9fr;gap:12px}
+.panel{background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:12px}
+.panel h4{font-size:.72rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin-bottom:8px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:.8rem;padding:6px 0;border-bottom:1px solid var(--border)}
+.row:last-child{border-bottom:0}
+.pill{display:inline-block;font-size:.64rem;font-weight:700;padding:2px 8px;border-radius:999px;background:#e6f6ef;color:var(--ok)}
+.pill--warn{background:#fbf1dd;color:var(--warn)}
+.pill--muted{background:#eceff4;color:var(--muted)}
+.bar{height:6px;border-radius:999px;background:#e6e9f0;overflow:hidden;width:110px}
+.bar i{display:block;height:100%;background:var(--accent);border-radius:999px}
+.features{padding:10px 0 46px}
+.features h2,.start h2{font-size:1.45rem;letter-spacing:-.01em;text-align:center}
+.features p.sub{text-align:center;color:var(--muted);margin-top:6px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:26px}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:18px}
+.card .ico{width:30px;height:30px;border-radius:8px;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center;font-size:.82rem;font-weight:700;margin-bottom:10px}
+.card h3{font-size:.95rem;margin-bottom:4px}
+.card p{font-size:.84rem;color:var(--muted)}
+.start{padding:8px 0 60px}
+.start .box{max-width:720px;margin:22px auto 0;background:var(--panel);border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow);overflow:hidden}
+.tabs{display:flex;border-bottom:1px solid var(--border);background:#fbfcfe}
+.tab{font-size:.76rem;font-weight:600;color:var(--muted);padding:9px 16px;border-right:1px solid var(--border)}
+.tab.active{color:var(--accent);background:var(--panel)}
+pre.code{padding:16px 18px;font-family:var(--mono);font-size:.8rem;line-height:1.75;overflow-x:auto;color:#2b3550}
+pre.code .c{color:#7a8599}
+pre.code .p{color:var(--accent)}
+.start .note{text-align:center;color:var(--muted);font-size:.8rem;margin-top:12px}
+footer.site{border-top:1px solid var(--border);padding:24px 0 34px;color:var(--muted);font-size:.82rem}
+footer.site .wrap{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap}
+@media(max-width:800px){
+  .mock{grid-template-columns:1fr}
+  .mock-side{border-right:0;border-bottom:1px solid var(--border);display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+  .mock-side .side-title{width:100%;padding-bottom:4px}
+  .mock-kpis{grid-template-columns:repeat(2,1fr)}
+  .mock-grid{grid-template-columns:1fr}
+  .grid{grid-template-columns:1fr}
+  nav.site a{margin-left:12px}
+  .hero{padding-top:52px}
+}
+</style>
+</head>
+<body>
+<header class="site">
+  <div class="wrap">
+    <a class="brand" href="#top"><span class="brand-mark">AV</span> Agent Viewer</a>
+    <nav class="site" aria-label="Links">
+      <a href="#features">Features</a>
+      <a href="#start">Quick start</a>
+      <a href="https://github.com/Alot1z/agent-viewer">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="top">
+  <section class="hero wrap">
+    <h1>See where every agent project is in one local page.</h1>
+    <p class="lead">Agent Viewer reads the files your projects already write on disk: reports, tasks, blockers, plans, indexes and small status files. It shows them in one dashboard that reloads live. No tokens spent, no harness lock-in.</p>
+    <div class="cta">
+      <a class="btn btn--primary" href="#start">Quick start</a>
+      <a class="btn" href="https://github.com/Alot1z/agent-viewer">View on GitHub</a>
+    </div>
+  </section>
+
+  <section class="demo wrap" aria-label="Dashboard preview">
+    <div class="window">
+      <div class="window-bar">
+        <span class="dot"></span><span class="dot"></span><span class="dot"></span>
+        <span class="window-url">localhost:4000/#overview</span>
+      </div>
+      <div class="mock" aria-hidden="true">
+        <div class="mock-side">
+          <div class="side-title">Workspace</div>
+          <span class="mock-nav active">Overview</span>
+          <span class="mock-nav">Projects</span>
+          <span class="mock-nav">Plans</span>
+          <span class="mock-nav">Activity</span>
+          <span class="mock-nav">Catalog</span>
+        </div>
+        <div class="mock-main">
+          <div class="mock-top">
+            <h3>Overview</h3>
+            <span class="mock-search">Ctrl+K search</span>
+          </div>
+          <div class="mock-kpis">
+            <div class="kpi"><b>3</b><span>Projects</span></div>
+            <div class="kpi"><b>2</b><span>Active agents</span></div>
+            <div class="kpi"><b>1</b><span>Blockers</span></div>
+            <div class="kpi"><b>4</b><span>Plan units</span></div>
+          </div>
+          <div class="mock-grid">
+            <div class="panel">
+              <h4>Projects</h4>
+              <div class="row"><span>Aurora Notes</span><span class="pill">active</span><span class="bar"><i style="width:72%"></i></span></div>
+              <div class="row"><span>Beacon Ledger</span><span class="pill pill--warn">blocked</span><span class="bar"><i style="width:25%"></i></span></div>
+              <div class="row"><span>Cinder Queue</span><span class="pill pill--muted">unknown</span><span class="bar"><i style="width:50%"></i></span></div>
+            </div>
+            <div class="panel">
+              <h4>Agent activity</h4>
+              <div class="row"><span>builder</span><span class="pill">running</span></div>
+              <div class="row"><span>reviewer</span><span class="pill pill--warn">blocked</span></div>
+              <div class="row"><span>planner</span><span class="pill pill--muted">idle</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="features wrap" id="features">
+    <h2>What you see</h2>
+    <p class="sub">Five views over plain files. Missing files say "No data yet".</p>
+    <div class="grid">
+      <article class="card">
+        <div class="ico">O</div>
+        <h3>Overview</h3>
+        <p>Every project with status, percent done, last activity, git branch and dirty count.</p>
+      </article>
+      <article class="card">
+        <div class="ico">P</div>
+        <h3>Project view</h3>
+        <p>Readable reports, a task checklist, the blocker list, percent done and git state.</p>
+      </article>
+      <article class="card">
+        <div class="ico">U</div>
+        <h3>Plans and units</h3>
+        <p>Plan markdown, UNITS-INDEX.tsv tables and detail pages for any unit or pixel by id.</p>
+      </article>
+      <article class="card">
+        <div class="ico">A</div>
+        <h3>Agent activity</h3>
+        <p>What each agent is doing now, read from the optional status file of each project.</p>
+      </article>
+      <article class="card">
+        <div class="ico">C</div>
+        <h3>Catalog</h3>
+        <p>Skills and workflows found in the workspace, with a short description and the full file.</p>
+      </article>
+      <article class="card">
+        <div class="ico">&#8635;</div>
+        <h3>Live reload and search</h3>
+        <p>Files change, the page refreshes. Ctrl+K searches projects, reports, plans, units and agents. Static export with --output.</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="start wrap" id="start">
+    <h2>Quick start</h2>
+    <div class="box">
+      <div class="tabs"><span class="tab active">Terminal</span></div>
+      <pre class="code"><span class="c"># run the bundled example workspace</span>
+npx agent-viewer <span class="p">--path</span> ./example-data
+
+<span class="c"># from a checkout</span>
+npm install
+node bin/cli.js <span class="p">--path</span> ./example-data
+
+<span class="c"># your own workspace, or a folder with .agent-viewer.json</span>
+node bin/cli.js <span class="p">--path</span> /path/to/workspace
+
+<span class="c"># static export, no server</span>
+node bin/cli.js <span class="p">--path</span> ./workspace <span class="p">--output</span> ./site</pre>
+    </div>
+    <p class="note">Needs Node.js 18 or newer. Reads plain files. Git state is optional.</p>
+  </section>
+</main>
+
+<footer class="site">
+  <div class="wrap">
+    <span>Agent Viewer - MIT license</span>
+    <span>Forked from CamiloValderramaGonzalez/bmad-viewer (MIT)</span>
+    <a href="https://github.com/Alot1z/agent-viewer">github.com/Alot1z/agent-viewer</a>
+  </div>
+</footer>
+</body>
+</html>

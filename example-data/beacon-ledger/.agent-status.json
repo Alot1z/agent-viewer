@@ -1,0 +1,24 @@
+{
+	"schema": "agent-viewer/status@1",
+	"project": "Beacon Ledger",
+	"summary": "Fictional expense tracker. CSV import works; the report page is blocked on a currency format decision.",
+	"status": "blocked",
+	"updatedAt": "2026-12-18T07:15:00Z",
+	"tasks": { "done": 2, "total": 8 },
+	"agents": [
+		{
+			"name": "reviewer",
+			"role": "review",
+			"state": "blocked",
+			"task": "Waiting for the currency format decision",
+			"updatedAt": "2026-12-18T07:15:00Z"
+		},
+		{
+			"name": "tester",
+			"role": "testing",
+			"state": "idle",
+			"task": "No queued test run",
+			"updatedAt": "2026-12-18T06:40:00Z"
+		}
+	]
+}
