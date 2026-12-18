@@ -96,29 +96,35 @@ function card(title, body) {
 }
 
 function renderOverview(root) {
-	if (model.projects.length === 0) {
-		root.innerHTML = '<div class="empty">No projects yet.</div>';
-		return;
-	}
-	const grid = document.createElement("div");
-	grid.className = "grid-2";
-	model.projects.forEach((p) => {
-		const el = card(
-			p.name,
-			`
-      <div class="muted">${esc(p.summary || "No summary yet.")}</div>
-      <div style="margin-top:6px"><span class="badge">${esc(p.status)}</span> ${typeof p.percent === "number" ? p.percent + "%" : ""}</div>
-      <div class="muted" style="margin-top:6px">Reports ${Object.values(p.reports || {}).filter((r) => r.present).length}/5 · Units ${(p.unitsIndexes || []).reduce((s, i) => s + (i.total || 0), 0)}</div>
-      <div class="muted">Git: ${p.git?.available ? esc(p.git.branch) : "no git"}</div>
-    `,
-		);
-		el.addEventListener("click", () => {
-			selectedProjectId = p.id;
-			setView("project");
-		});
-		grid.appendChild(el);
-	});
-	root.appendChild(grid);
+  if (!model.projects.length) { root.innerHTML = '<div class="empty">No projects yet.</div>'; return; }
+  const wrap = document.createElement("div");
+  wrap.innerHTML = `
+    <div class="section-head"><div><div class="section-title">Overview</div><div class="section-sub">${model.projects.length} projects in ${esc(model.name || "workspace")}</div></div></div>
+    <div class="card" style="padding:0;overflow:hidden">
+      <table class="rows">
+        <thead><tr><th>Project</th><th>Status</th><th>Progress</th><th>Tasks</th><th>Reports</th><th>Last activity</th></tr></thead>
+        <tbody>
+          ${model.projects.map((p) => {
+            const pct = typeof p.percent === "number" ? p.percent : 0;
+            const reports = Object.values(p.reports || {}).filter((r)=>r.present).length;
+            const last = p.lastActivity?.at ? new Date(p.lastActivity.at).toLocaleString() : "—";
+            return `<tr class="row" data-project="${esc(p.id)}">
+              <td><div class="row__name">${esc(p.name)}</div><div class="muted">${esc(p.summary || "No summary yet.")}</div></td>
+              <td><span class="status-pill status-pill--${esc(p.status || "unknown")}"><span class="dot ${p.status==="blocked"?"dot--blocked":p.status==="active"?"dot--active":"dot--muted"}"></span>${esc(p.status || "unknown")}</span></td>
+              <td style="min-width:140px"><div class="bar"><div class="bar__fill" style="width:${pct}%"></div></div><div class="muted">${pct}%</div></td>
+              <td>${(p.tasks||[]).length}</td>
+              <td>${reports}/5</td>
+              <td class="muted">${esc(last)}</td>
+            </tr>`;
+          }).join("")}
+        </tbody>
+      </table>
+    </div>`;
+  wrap.querySelectorAll("[data-project]").forEach((n)=>n.addEventListener("click",()=>{ selectedProjectId=n.dataset.project; setView("project"); }));
+  root.appendChild(wrap);
+  // default inspector content
+  const p = model.projects[0];
+  if (p) $("inspector").innerHTML = `<div class="card__title">Workspace</div><div class="muted" style="margin-top:6px">${esc(model.name || "Workspace")}</div><div style="margin-top:10px"><span class="badge">${model.projects.length} projects</span></div><div class="muted" style="margin-top:10px">Select a project row to inspect it.</div>`;
 }
 
 function renderActivity(root) {
@@ -381,29 +387,35 @@ if (window.__TAURI__?.event?.listen) {
 	});
 }
 
+async function loadWorkspace(path) {
+  path = (path || "").trim();
+  if (!path) { $("content").innerHTML = '<div class="empty">Set a workspace path and click Load.</div>'; return; }
+  $("content").innerHTML = '<div class="skeleton">Loading workspace...</div>';
+  $("status-left").textContent = "Loading...";
+  try {
+    model = await loadModel(path);
+    window.__WS__ = path;
+    const inp = $("ws-input");
+    if (inp) inp.value = path;
+    render();
+  } catch (e) {
+    $("content").innerHTML = `<div class="empty">Error: ${esc(e && e.message ? e.message : e)}</div>`;
+    $("status-left").textContent = "Error";
+  }
+}
+
+$("ws-load").addEventListener("click", () => loadWorkspace($("ws-input").value));
+$("ws-input").addEventListener("keydown", (e) => { if (e.key === "Enter") loadWorkspace($("ws-input").value); });
+
 // init
 (async () => {
-	let workspace = "";
-	if (isTauri) {
-		try {
-			workspace = await invoke("default_workspace");
-		} catch {}
-	}
-	if (!workspace) {
-		const inp = prompt("Workspace path", "");
-		workspace = inp || "";
-	}
-	// add workspace input to sidebar? store globally
-	window.__WS__ = workspace;
-	if (!workspace) {
-		$("content").innerHTML = '<div class="empty">Set a workspace path and reload.</div>';
-		return;
-	}
-	try {
-		model = await loadModel(workspace);
-		render();
-	} catch (e) {
-		$("content").innerHTML =
-			`<div class="empty">Error: ${esc(e && e.message ? e.message : e)}</div>`;
-	}
+  let workspace = "";
+  if (isTauri) {
+    try { workspace = await invoke("default_workspace"); } catch {}
+  }
+  if (workspace) {
+    await loadWorkspace(workspace);
+  } else {
+    $("content").innerHTML = '<div class="empty">Set a workspace path and click Load.</div>';
+  }
 })();

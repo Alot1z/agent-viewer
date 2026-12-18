@@ -69,7 +69,7 @@ export async function startServer({
 		}
 
 		if (pathname === "/api/model") {
-			dataModel = buildWorkspaceModel(target.workspaceDir, modelOptions);
+			dataModel = await buildWorkspaceModel(target.workspaceDir, modelOptions);
 			res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
 			res.end(JSON.stringify(dataModel));
 			return;
@@ -96,10 +96,7 @@ export async function startServer({
 				realFilePath = null;
 			}
 			const realPublicDir = realpathSync(PUBLIC_DIR);
-			if (
-				realFilePath?.startsWith(`${"}realPublicDir${"}${sep}`) &&
-				statSync(realFilePath).isFile()
-			) {
+			if (realFilePath?.startsWith(`${realPublicDir}${sep}`) && statSync(realFilePath).isFile()) {
 				res.writeHead(200, { "Content-Type": getMimeType(extname(realFilePath)) });
 				res.end(readFileSync(realFilePath));
 				return;
