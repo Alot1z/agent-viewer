@@ -7,6 +7,29 @@ fn default_workspace() -> String {
 }
 
 #[tauri::command]
+fn load_model(workspace: String) -> Result<String, String> {
+    if workspace.trim().is_empty() {
+        return Err("Workspace path is required".to_string());
+    }
+    let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .ok_or("Cannot resolve repo root")?;
+    let script = repo_root.join("scripts").join("tauri-model.mjs");
+    if !script.exists() {
+        return Err(format!("Model script not found: {}", script.display()));
+    }
+    let output = std::process::Command::new("node")
+        .arg(&script)
+        .arg(&workspace)
+        .output()
+        .map_err(|e| format!("Failed to run node: {e}"))?;
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stderr).to_string());
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).to_string())
+}
+
+#[tauri::command]
 fn load_dashboard(workspace: String) -> Result<String, String> {
     if workspace.trim().is_empty() {
         return Err("Workspace path is required".to_string());
@@ -73,6 +96,7 @@ pub fn run() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             default_workspace,
+            load_model,
             load_dashboard,
             start_watcher
         ])

@@ -4,98 +4,85 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Agent Viewer</title>
-  <style>
-    :root { color-scheme: dark light; }
-    html, body { margin: 0; height: 100%; overflow: hidden; font-family: system-ui, -apple-system, Segoe UI, sans-serif; }
-    body { display: flex; flex-direction: column; background: #111; }
-    .titlebar {
-      height: 36px; display: flex; align-items: center; justify-content: space-between;
-      background: rgba(20,20,24,0.9); color: #eee; user-select: none;
-      -webkit-app-region: drag; border-bottom: 1px solid rgba(255,255,255,0.08);
-      padding: 0 12px; font-size: 13px;
-    }
-    .titlebar__controls { display: flex; gap: 8px; -webkit-app-region: no-drag; }
-    .titlebar button {
-      width: 28px; height: 22px; border: 0; background: transparent; color: #eee; cursor: pointer; border-radius: 4px;
-    }
-    .titlebar button:hover { background: rgba(255,255,255,0.1); }
-    .toolbar {
-      display: flex; gap: 8px; padding: 8px 12px; background: #18181c; border-bottom: 1px solid rgba(255,255,255,0.08);
-    }
-    .toolbar input { flex: 1; padding: 6px 10px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.12); background: #0f0f12; color: #eee; }
-    .toolbar button { padding: 6px 12px; border-radius: 6px; border: 0; background: #4f46e5; color: #fff; cursor: pointer; }
-    .toolbar button.secondary { background: #2a2a30; }
-    #frame { flex: 1; border: 0; width: 100%; background: #fff; }
-    .status { color: #aaa; font-size: 12px; padding: 0 12px 8px; }
-  </style>
+  <link rel="stylesheet" href="app.css" />
 </head>
 <body>
-  <div class="titlebar" data-tauri-drag-region>
-    <span>Agent Viewer</span>
-    <div class="titlebar__controls">
-      <button id="btn-min" title="Minimize">-</button>
-      <button id="btn-max" title="Maximize">□</button>
-      <button id="btn-close" title="Close">×</button>
+  <div class="shell">
+    <header class="titlebar" data-tauri-drag-region>
+      <div class="titlebar__left">
+        <span class="titlebar__dot"></span>
+        <span class="titlebar__title">Agent Viewer</span>
+      </div>
+      <div class="titlebar__controls">
+        <button id="btn-min" title="Minimize">-</button>
+        <button id="btn-max" title="Maximize">□</button>
+        <button id="btn-close" title="Close">×</button>
+      </div>
+    </header>
+
+    <div class="workbench">
+      <aside class="sidebar" id="sidebar">
+        <div class="sidebar__header">
+          <div class="sidebar__project">
+            <span class="sidebar__icon"></span>
+            <span id="workspace-name">Workspace</span>
+          </div>
+          <button class="sidebar__collapse" id="sidebar-collapse" title="Collapse">‹</button>
+        </div>
+
+        <nav class="sidebar__nav">
+          <button class="nav-item" data-view="overview">Overview</button>
+          <button class="nav-item" data-view="activity">Live Activity</button>
+          <button class="nav-item" data-view="plans">Plan</button>
+          <button class="nav-item" data-view="project">Project</button>
+          <button class="nav-item" data-view="catalog">Catalog</button>
+          <button class="nav-item" data-view="search">Search</button>
+          <button class="nav-item" data-view="tasks">Task Board</button>
+          <button class="nav-item" data-view="computers">Computers</button>
+        </nav>
+
+        <div class="sidebar__toggle">
+          <button class="seg" id="seg-computers">Computers</button>
+          <button class="seg active" id="seg-sessions">Sessions</button>
+        </div>
+
+        <div class="sidebar__groups" id="sidebar-groups"></div>
+      </aside>
+
+      <main class="main">
+        <div class="topbar">
+          <div class="topbar__crumbs" id="crumbs">Overview</div>
+          <div class="topbar__actions">
+            <button id="theme-toggle" class="icon-btn" title="Toggle theme">◐</button>
+            <button id="palette-btn" class="icon-btn" title="Command palette (Ctrl+K)">⌘</button>
+          </div>
+        </div>
+
+        <div class="content" id="content">
+          <div class="skeleton">Loading workspace...</div>
+        </div>
+      </main>
+
+      <aside class="inspector" id="inspector">
+        <div class="inspector__title">Inspector</div>
+        <div id="inspector-body" class="inspector__body">Select an item.</div>
+      </aside>
+    </div>
+
+    <footer class="statusbar">
+      <span id="status-left">Ready</span>
+      <span id="status-right"></span>
+    </footer>
+  </div>
+
+  <div class="palette" id="palette" hidden>
+    <div class="palette__backdrop"></div>
+    <div class="palette__box">
+      <input id="palette-input" placeholder="Type a command or search..." />
+      <div id="palette-results" class="palette__results"></div>
     </div>
   </div>
-  <div class="toolbar">
-    <input id="workspace" placeholder="Workspace path (e.g. E:/E-github-repos)" />
-    <button id="loadBtn">Load</button>
-    <button id="watchBtn" class="secondary">Watch</button>
-    <span class="status" id="status"></span>
-  </div>
-  <iframe id="frame" srcdoc="<p style='padding:24px;font-family:sans-serif'>Loading...</p>"></iframe>
-  <script>
-    const { core, window: winApi, event } = window.__TAURI__ || {};
-    const invoke = core ? core.invoke : async () => { throw new Error("Tauri API unavailable"); };
-    const appWindow = winApi ? winApi.getCurrentWindow() : null;
-    document.getElementById("btn-min").onclick = () => appWindow && appWindow.minimize();
-    document.getElementById("btn-max").onclick = () => appWindow && appWindow.toggleMaximize();
-    document.getElementById("btn-close").onclick = () => appWindow && appWindow.close();
 
-    const input = document.getElementById("workspace");
-    const status = document.getElementById("status");
-    const frame = document.getElementById("frame");
-
-    async function loadWorkspace(path) {
-      status.textContent = "Loading...";
-      try {
-        const html = await invoke("load_dashboard", { workspace: path });
-        frame.srcdoc = html;
-        status.textContent = "Loaded";
-      } catch (e) {
-        status.textContent = "Error: " + (e && e.message ? e.message : e);
-      }
-    }
-
-    document.getElementById("loadBtn").onclick = () => loadWorkspace(input.value.trim());
-
-    document.getElementById("watchBtn").onclick = async () => {
-      try {
-        await invoke("start_watcher", { workspace: input.value.trim() });
-        status.textContent = "Watching";
-      } catch (e) {
-        status.textContent = "Watch error: " + (e && e.message ? e.message : e);
-      }
-    };
-
-    if (event && event.listen) {
-      event.listen("workspace-changed", () => {
-        if (input.value.trim()) loadWorkspace(input.value.trim());
-      });
-    }
-
-    (async () => {
-      try {
-        const def = await invoke("default_workspace");
-        if (def) {
-          input.value = def;
-          await loadWorkspace(def);
-        }
-      } catch (e) {
-        status.textContent = "Set a workspace path and click Load";
-      }
-    })();
-  </script>
+  <script src="app.js"></script>
 </body>
 </html>

@@ -22,7 +22,18 @@ Agent Viewer reads the files your agent projects already write on disk and shows
 |---|---|---|---|---|---|
 | Reports, tasks, blockers, plans, indexes and small status files are already on disk. Agent Viewer only reads them. | No model calls and no API keys. The scan runs on your machine. | Works with any agent that writes files. No SDK or plugin needed. | File changes appear in the browser over a WebSocket. | Missing files show an empty state, not a spinner or a fake number. | `--output` writes a static site you can host anywhere. |
 
-## Quick start
+## Desktop app
+
+```bash
+npm install
+cd src-tauri
+# use the Tauri CLI installed on this machine
+cargo tauri dev
+```
+
+Set `AGENT_VIEWER_WORKSPACE` to the folder you want to scan. The app opens a workbench window with the views below.
+
+## Quick start (legacy web server)
 
 ```bash
 npm install -g agent-viewer
