@@ -1,0 +1,80 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+	buildTimelineItems,
+	clampPaneSize,
+	formatJson,
+	parseComposerInput,
+	suggestMentions,
+} from "../../app/lib.js";
+
+describe("clampPaneSize", () => {
+	it("clamps within range", () => {
+		assert.equal(clampPaneSize(50, 100, 400, 200), 100);
+		assert.equal(clampPaneSize(500, 100, 400, 200), 400);
+		assert.equal(clampPaneSize(250, 100, 400, 200), 250);
+	});
+	it("falls back on bad input", () => {
+		assert.equal(clampPaneSize("x", 100, 400, 200), 200);
+		assert.equal(clampPaneSize(Number.NaN, 100, 400, 200), 200);
+		assert.equal(clampPaneSize(undefined, 100, 400, 200), 200);
+	});
+});
+
+describe("formatJson", () => {
+	it("formats objects", () => {
+		assert.equal(formatJson({ a: 1 }), '{\n  "a": 1\n}');
+	});
+	it("handles non-serializable", () => {
+		const circular = {};
+		circular.self = circular;
+		assert.ok(typeof formatJson(circular) === "string");
+	});
+});
+
+describe("buildTimelineItems", () => {
+	it("returns items sorted by time", () => {
+		const model = {
+			projects: [
+				{
+					id: "p1",
+					name: "P1",
+					agents: [
+						{ name: "builder", state: "running", task: "work", updatedAt: "2026-12-18T09:00:00Z" },
+					],
+					tasks: [{ text: "task A", status: "in-progress", done: false }],
+				},
+			],
+		};
+		const items = buildTimelineItems(model);
+		assert.ok(items.length >= 2);
+		assert.equal(items[0].kind, "agent");
+	});
+	it("returns empty for empty model", () => {
+		assert.deepEqual(buildTimelineItems({}), []);
+		assert.deepEqual(buildTimelineItems(null), []);
+	});
+});
+
+describe("parseComposerInput", () => {
+	it("extracts mentions", () => {
+		const r = parseComposerInput("hello @alice and @bob /handoff");
+		assert.deepEqual(r.mentions, ["alice", "bob"]);
+		assert.equal(r.hasHandoff, true);
+	});
+	it("handles no mentions", () => {
+		const r = parseComposerInput("just text");
+		assert.deepEqual(r.mentions, []);
+		assert.equal(r.hasHandoff, false);
+	});
+});
+
+describe("suggestMentions", () => {
+	it("filters by query", () => {
+		assert.deepEqual(suggestMentions("al", ["alice", "bob", "albert"]), ["alice", "albert"]);
+	});
+	it("returns first 8 when empty query", () => {
+		const opts = ["a", "b", "c", "d", "e", "f", "g", "h", "i"];
+		assert.equal(suggestMentions("", opts).length, 8);
+	});
+});

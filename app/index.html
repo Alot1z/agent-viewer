@@ -20,7 +20,7 @@
       </div>
     </header>
 
-    <div class="workbench">
+    <div class="workbench" id="workbench">
       <aside class="sidebar" id="sidebar">
         <div class="sidebar__header">
           <div class="sidebar__project">
@@ -48,6 +48,7 @@
 
         <div class="sidebar__groups" id="sidebar-groups"></div>
       </aside>
+      <div class="resize-handle" id="handle-sidebar" data-resize="sidebar" title="Drag to resize"></div>
 
       <main class="main">
         <div class="topbar">
@@ -64,6 +65,7 @@
           <div class="skeleton">Loading workspace...</div>
         </div>
       </main>
+      <div class="resize-handle" id="handle-inspector" data-resize="inspector" title="Drag to resize"></div>
 
       <aside class="inspector" id="inspector">
         <div class="inspector__title">Inspector</div>
@@ -85,6 +87,6 @@
     </div>
   </div>
 
-  <script src="app.js"></script>
+  <script type="module" src="app.js"></script>
 </body>
 </html>

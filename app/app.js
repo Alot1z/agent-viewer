@@ -1,3 +1,4 @@
+import { clampPaneSize, formatJson, buildTimelineItems, parseComposerInput, suggestMentions } from "./lib.js";
 const invoke = window.__TAURI__?.core?.invoke;
 const isTauri = !!invoke;
 
@@ -74,6 +75,7 @@ function render() {
 			computers: renderComputers,
 		}[view] || renderOverview;
 	fn(c);
+	if (view === "overview") renderComposer(c);
 }
 
 function renderSidebar() {
@@ -179,17 +181,50 @@ function renderOverview(root) {
 }
 
 function renderActivity(root) {
-	const items = model.activity || [];
+	const items = buildTimelineItems(model);
 	if (items.length === 0) {
 		root.innerHTML = '<div class="empty">No activity yet.</div>';
 		return;
 	}
-	items.slice(0, 50).forEach((a) => {
-		const el = card(
-			a.name || "Agent",
-			`<div class="muted">${esc(a.projectName)} · ${esc(a.state)}</div><div>${esc(a.task)}</div>`,
-		);
-		root.appendChild(el);
+	const wrap = document.createElement("div");
+	wrap.className = "timeline";
+	items.forEach((it) => {
+		const el = document.createElement("div");
+		el.className = "timeline__item";
+		el.innerHTML = `
+			<div class="timeline__head">
+				<span class="dot ${it.kind === "agent" ? "dot--active" : "dot--muted"}"></span>
+				<strong>${esc(it.title)}</strong>
+				<span class="muted">${esc(it.subtitle)}</span>
+				<span class="muted" style="margin-left:auto">${esc(it.time)}</span>
+				<button class="icon-btn timeline__toggle" data-id="${esc(it.id)}" title="Expand">▸</button>
+			</div>
+			<div class="timeline__detail" id="detail-${esc(it.id)}" hidden>
+				<div class="muted" style="margin-bottom:6px">${esc(it.detail)}</div>
+				<pre class="json-block">${esc(formatJson(it.raw))}</pre>
+				<button class="icon-btn copy-json" data-id="${esc(it.id)}">Copy JSON</button>
+			</div>`;
+		wrap.appendChild(el);
+	});
+	root.appendChild(wrap);
+	wrap.querySelectorAll(".timeline__toggle").forEach((btn) => {
+		btn.addEventListener("click", () => {
+			const detail = btn.closest(".timeline__item").querySelector(".timeline__detail");
+			detail.hidden = !detail.hidden;
+			btn.textContent = detail.hidden ? "▸" : "▾";
+		});
+	});
+	wrap.querySelectorAll(".copy-json").forEach((btn) => {
+		btn.addEventListener("click", async () => {
+			const item = items.find((x) => x.id === btn.dataset.id);
+			const text = formatJson(item?.raw);
+			try {
+				await navigator.clipboard.writeText(text);
+				toast("Copied JSON", "ok");
+			} catch {
+				toast("Copy failed", "error");
+			}
+		});
 	});
 }
 
@@ -223,6 +258,7 @@ function renderProject(root) {
 		return;
 	}
 	selectedProjectId = p.id;
+	const tasks = (p.tasks || []).slice(0, 20);
 	const el = card(
 		p.name,
 		`
@@ -233,15 +269,54 @@ function renderProject(root) {
 			.map(([k, r]) => `<div>${esc(k)}: ${r.present ? "present" : "missing"}</div>`)
 			.join("")}
     <h3 style="margin-top:10px">Tasks</h3>
-    <div class="muted">${(p.tasks || []).length} tasks</div>
+    <div class="muted">${tasks.length} tasks</div>
     <h3 style="margin-top:10px">Git</h3>
     <div class="muted">${p.git?.available ? esc(p.git.branch) + " " + esc(p.git.lastCommit?.subject || "") : "no git"}</div>
   `,
 	);
 	root.appendChild(el);
-	// inspector
+	const timeline = document.createElement("div");
+	timeline.style.marginTop = "12px";
+	root.appendChild(timeline);
+	renderProjectTimeline(timeline, p);
+	renderComposer(root);
 	$("inspector-body").innerHTML =
 		`<div><strong>${esc(p.name)}</strong></div><div class="muted">${esc(p.status)}</div>`;
+}
+
+function renderProjectTimeline(root, project) {
+	const items = buildTimelineItems({ projects: [project] });
+	root.innerHTML = `<div class="card__title" style="margin:8px 0">Timeline</div>`;
+	if (items.length === 0) { root.innerHTML += '<div class="muted">No timeline items yet.</div>'; return; }
+	const wrap = document.createElement("div");
+	wrap.className = "timeline";
+	items.forEach((it) => {
+		const el = document.createElement("div");
+		el.className = "timeline__item";
+		el.innerHTML = `
+			<div class="timeline__head">
+				<span class="dot ${it.kind === "agent" ? "dot--active" : "dot--muted"}"></span>
+				<strong>${esc(it.title)}</strong>
+				<span class="muted">${esc(it.subtitle)}</span>
+				<button class="icon-btn timeline__toggle" title="Expand">▸</button>
+			</div>
+			<div class="timeline__detail" hidden>
+				<div class="muted" style="margin-bottom:6px">${esc(it.detail || "No detail")}</div>
+				<pre class="json-block">${esc(formatJson(it.raw))}</pre>
+				<button class="icon-btn copy-json">Copy JSON</button>
+			</div>`;
+		wrap.appendChild(el);
+		el.querySelector(".timeline__toggle").addEventListener("click", () => {
+			const d = el.querySelector(".timeline__detail");
+			d.hidden = !d.hidden;
+			el.querySelector(".timeline__toggle").textContent = d.hidden ? "▸" : "▾";
+		});
+		el.querySelector(".copy-json").addEventListener("click", async () => {
+			try { await navigator.clipboard.writeText(formatJson(it.raw)); toast("Copied JSON", "ok"); }
+			catch { toast("Copy failed", "error"); }
+		});
+	});
+	root.appendChild(wrap);
 }
 
 function renderCatalog(root) {
@@ -424,6 +499,92 @@ $("sidebar-collapse").addEventListener("click", () => {
 	s.style.display = s.style.display === "none" ? "" : "none";
 });
 
+// resizable panes
+function initResizablePanes() {
+	const sidebar = $("sidebar");
+	const inspector = $("inspector");
+	const handleS = $("handle-sidebar");
+	const handleI = $("handle-inspector");
+	const restore = (key, el, min, max, fallback) => {
+		try {
+			const v = clampPaneSize(localStorage.getItem(key), min, max, fallback);
+			el.style.width = v + "px";
+			el.style.flex = "0 0 auto";
+		} catch {}
+	};
+	restore("agent-viewer-sidebar-width", sidebar, 180, 420, 260);
+	restore("agent-viewer-inspector-width", inspector, 200, 480, 300);
+	const startDrag = (handle, el, key, min, max) => {
+		if (!handle || !el) return;
+		handle.addEventListener("mousedown", (e) => {
+			e.preventDefault();
+			const startX = e.clientX;
+			const startW = el.getBoundingClientRect().width;
+			const onMove = (ev) => {
+				const delta = ev.clientX - startX;
+				const next = clampPaneSize(startW + (handle === handleS ? delta : -delta), min, max, startW);
+				el.style.width = next + "px";
+				el.style.flex = "0 0 auto";
+			};
+			const onUp = () => {
+				document.removeEventListener("mousemove", onMove);
+				document.removeEventListener("mouseup", onUp);
+				try { localStorage.setItem(key, el.getBoundingClientRect().width); } catch {}
+			};
+			document.addEventListener("mousemove", onMove);
+			document.addEventListener("mouseup", onUp);
+		});
+	};
+	startDrag(handleS, sidebar, "agent-viewer-sidebar-width", 180, 420);
+	startDrag(handleI, inspector, "agent-viewer-inspector-width", 200, 480);
+}
+
+// composer
+function renderComposer(root) {
+	const wrap = document.createElement("div");
+	wrap.className = "composer";
+	wrap.innerHTML = `
+		<div class="composer__row">
+			<input class="composer__input" id="composer-input" placeholder="Type a message, use @project or @agent, /handoff" />
+			<select id="composer-model" class="icon-btn">
+				<option value="default">Default model</option>
+				<option value="fast">Fast model</option>
+				<option value="deep">Deep model</option>
+			</select>
+			<button class="icon-btn" id="composer-handoff">Handoff</button>
+			<button class="icon-btn" id="composer-send">Send</button>
+		</div>
+		<div class="composer__mentions" id="composer-mentions"></div>`;
+	root.appendChild(wrap);
+	const input = $("composer-input");
+	const mentionsEl = $("composer-mentions");
+	const modelSel = $("composer-model");
+	const updateMentions = () => {
+		const parsed = parseComposerInput(input.value);
+		const last = (input.value.match(/@([a-zA-Z0-9._-]*)$/) || [])[1] || "";
+		const opts = [];
+		(model?.projects || []).forEach((p) => opts.push(p.name));
+		(model?.catalog?.skills || []).forEach((s) => opts.push(s.name));
+		const sugg = suggestMentions(last, opts);
+		mentionsEl.textContent = parsed.mentions.length ? `Mentions: ${parsed.mentions.join(", ")}` : (sugg.length ? `Suggestions: ${sugg.join(", ")}` : "");
+	};
+	input.addEventListener("input", updateMentions);
+	const send = () => {
+		const parsed = parseComposerInput(input.value);
+		const modelChoice = modelSel.value;
+		const handoff = parsed.hasHandoff;
+		toast(`Sent (${modelChoice}${handoff ? ", handoff" : ""})`, "ok");
+		input.value = "";
+		mentionsEl.textContent = "";
+	};
+	$("composer-send").addEventListener("click", send);
+	input.addEventListener("keydown", (e) => { if (e.key === "Enter") send(); });
+	$("composer-handoff").addEventListener("click", () => {
+		input.value = (input.value + " /handoff").trim();
+		updateMentions();
+	});
+}
+
 // tauri events
 if (window.__TAURI__?.event?.listen) {
 	window.__TAURI__.event.listen("workspace-changed", () => {
@@ -462,6 +623,7 @@ $("ws-input").addEventListener("keydown", (e) => { if (e.key === "Enter") loadWo
 
 // init
 (async () => {
+  initResizablePanes();
   let workspace = "";
   if (isTauri) {
     try { workspace = await invoke("default_workspace"); } catch {}
