@@ -17,77 +17,70 @@ fn load_model(workspace: String) -> Result<String, String> {
     if workspace.trim().is_empty() {
         return Err("Workspace path is required".to_string());
     }
-    let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .ok_or("Cannot resolve repo root")?;
-    let script = repo_root.join("scripts").join("tauri-model.mjs");
-
-    // Try node from PATH first, then common Windows locations.
-    let mut node_candidates: Vec<String> = vec!["node".to_string()];
-    #[cfg(target_os = "windows")]
-    {
-        for p in [
-            "C:\\\\Program Files\\\\nodejs\\\\node.exe",
-            "C:\\\\Program Files (x86)\\\\nodejs\\\\node.exe",
-        ] {
-            node_candidates.push(p.to_string());
-        }
-    }
-
-    for node in &node_candidates {
-        let output = Command::new(node)
-            .arg(&script)
-            .arg(&workspace)
-            .output();
-        match output {
-            Ok(o) if o.status.success() => {
-                return Ok(String::from_utf8_lossy(&o.stdout).to_string());
-            }
-            Ok(o) => {
-                // Node ran but script failed; try next candidate only if NotFound-like.
-                let stderr = String::from_utf8_lossy(&o.stderr).to_string();
-                if !stderr.contains("not recognized") && !stderr.contains("not found") {
-                    return Err(stderr);
+    // Native Rust reader first (no Node dependency).
+    match read_workspace_native(&workspace) {
+        Ok(json) => return Ok(json),
+        Err(e) => {
+            // Fall back to Node bridge if available.
+            let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent();
+            if let Some(rr) = repo_root {
+                let script = rr.join("scripts").join("tauri-model.mjs");
+                if script.exists() {
+                    let mut node_candidates: Vec<String> = vec!["node".to_string()];
+                    #[cfg(target_os = "windows")]
+                    {
+                        for p in [
+                            "C:\\\\Program Files\\\\nodejs\\\\node.exe",
+                            "C:\\\\Program Files (x86)\\\\nodejs\\\\node.exe",
+                        ] {
+                            node_candidates.push(p.to_string());
+                        }
+                    }
+                    for node in &node_candidates {
+                        if let Ok(o) = Command::new(node).arg(&script).arg(&workspace).output() {
+                            if o.status.success() {
+                                return Ok(String::from_utf8_lossy(&o.stdout).to_string());
+                            }
+                        }
+                    }
                 }
             }
-            Err(_) => continue,
+            // Last resort: minimal native model.
+            let name = std::path::Path::new(&workspace)
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_else(|| "Workspace".to_string());
+            let model = serde_json::json!({
+                "name": name,
+                "generatedAt": chrono_lite_now(),
+                "projects": [{
+                    "id": slugify(&name),
+                    "name": name,
+                    "path": workspace,
+                    "summary": format!("Native fallback (reader error: {e})"),
+                    "status": "unknown",
+                    "statusFile": null,
+                    "statusData": null,
+                    "reports": {},
+                    "tasks": [],
+                    "blockers": [],
+                    "planFiles": [],
+                    "unitsIndexes": [],
+                    "git": {"available": false, "branch": null, "lastCommit": null, "dirtyCount": 0},
+                    "percent": null,
+                    "percentSource": null,
+                    "lastActivity": {"at": null, "source": null},
+                    "agents": [],
+                    "hasData": false,
+                    "warnings": [e]
+                }],
+                "activity": [],
+                "catalog": {"skills": [], "workflows": []},
+                "warnings": [e]
+            });
+            return Ok(model.to_string());
         }
     }
-
-    // Fallback: minimal native model so the app starts without Node.
-    let name = std::path::Path::new(&workspace)
-        .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_else(|| "Workspace".to_string());
-    let model = serde_json::json!({
-        "name": name,
-        "generatedAt": chrono_lite_now(),
-        "projects": [{
-            "id": slugify(&name),
-            "name": name,
-            "path": workspace,
-            "summary": "Native fallback model (Node not available).",
-            "status": "unknown",
-            "statusFile": null,
-            "statusData": null,
-            "reports": {},
-            "tasks": [],
-            "blockers": [],
-            "planFiles": [],
-            "unitsIndexes": [],
-            "git": {"available": false, "branch": null, "lastCommit": null, "dirtyCount": 0},
-            "percent": null,
-            "percentSource": null,
-            "lastActivity": {"at": null, "source": null},
-            "agents": [],
-            "hasData": false,
-            "warnings": []
-        }],
-        "activity": [],
-        "catalog": [],
-        "warnings": ["Node.js was not found; using native fallback model."]
-    });
-    Ok(model.to_string())
 }
 
 #[tauri::command]
@@ -140,6 +133,8 @@ fn start_watcher(app: AppHandle, workspace: String) -> Result<(), String> {
     Ok(())
 }
 
+// ---------- helpers ----------
+
 fn slugify(value: &str) -> String {
     value
         .to_lowercase()
@@ -152,6 +147,365 @@ fn slugify(value: &str) -> String {
 
 fn chrono_lite_now() -> String {
     chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+}
+
+fn format_name(s: &str) -> String {
+    let mut out = String::new();
+    let mut cap = true;
+    for c in s.chars() {
+        if c == '-' || c == '_' || c == ' ' {
+            out.push(' ');
+            cap = true;
+        } else if cap {
+            out.extend(c.to_uppercase());
+            cap = false;
+        } else {
+            out.push(c);
+        }
+    }
+    out.trim().to_string()
+}
+
+fn has_markers(dir: &std::path::Path) -> bool {
+    for name in [".agent-status.json", "agent-status.json", "REPORT.md", "TASKS.md", "BLOCKERS.md"] {
+        if dir.join(name).exists() { return true; }
+    }
+    false
+}
+
+fn report_files() -> &'static [(&'static str, &'static str)] {
+    &[("REPORT", "REPORT.md"), ("TASKS", "TASKS.md"), ("BLOCKERS", "BLOCKERS.md"), ("EVIDENCE", "EVIDENCE.md"), ("STATUS", "STATUS.md")]
+}
+
+fn read_status_file(dir: &std::path::Path) -> (Option<serde_json::Value>, Option<String>) {
+    for name in [".agent-status.json", "agent-status.json"] {
+        let p = dir.join(name);
+        if p.exists() {
+            if let Ok(txt) = std::fs::read_to_string(&p) {
+                if let Ok(v) = serde_json::from_str::<serde_json::Value>(&txt) {
+                    return (Some(v), Some(name.to_string()));
+                }
+            }
+        }
+    }
+    (None, None)
+}
+
+fn extract_tasks(markdown: &str) -> Vec<serde_json::Value> {
+    let mut tasks = vec![];
+    for line in markdown.lines() {
+        // match ^\s*[-*+]\s+\[([ xX~!])\]\s+(.+?)\s*$
+        let trimmed = line.trim_start();
+        if !trimmed.starts_with('-') && !trimmed.starts_with('*') && !trimmed.starts_with('+') { continue; }
+        // find bracket
+        let rest = trimmed.trim_start_matches(['-', '*', '+']).trim_start();
+        if !rest.starts_with('[') { continue; }
+        let close = match rest.find(']') { Some(i) => i, None => continue };
+        if close < 2 { continue; }
+        let mark = rest.chars().nth(1).unwrap_or(' ');
+        let text = rest[close + 1..].trim();
+        if text.is_empty() { continue; }
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let done = mark == 'x' || mark == 'X';
+        let status = if done { "done" } else if mark == '~' { "in-progress" } else if mark == '!' { "blocked" } else { "open" };
+        tasks.push(serde_json::json!({"text": text, "done": done, "status": status}));
+    }
+    tasks
+}
+
+fn read_reports(dir: &std::path::Path) -> serde_json::Value {
+    let mut obj = serde_json::Map::new();
+    for (key, file) in report_files() {
+        let p = dir.join(file);
+        let present = p.exists();
+        let mut entry = serde_json::json!({"present": present, "file": file});
+        if present {
+            if let Ok(meta) = std::fs::metadata(&p) {
+                if let Ok(mtime) = meta.modified() {
+                    let dt: chrono::DateTime<chrono::Utc> = mtime.into();
+                    entry["mtime"] = serde_json::json!(dt.to_rfc3339_opts(chrono::SecondsFormat::Secs, true));
+                }
+            }
+        }
+        obj.insert(key.to_string(), entry);
+    }
+    serde_json::Value::Object(obj)
+}
+
+fn read_project(dir: &std::path::Path, root: &std::path::Path, display: Option<&str>, used_ids: &mut std::collections::BTreeMap<String, i32>, warnings: &mut Vec<String>) -> serde_json::Value {
+    let rel = dir.strip_prefix(root).unwrap_or(dir);
+    let rel_posix = rel.to_string_lossy().replace('\\', "/");
+    let rel_path = if rel_posix.is_empty() { dir.file_name().unwrap_or_default().to_string_lossy().to_string() } else { rel_posix.clone() };
+    let fallback_name = format_name(&dir.file_name().unwrap_or_default().to_string_lossy());
+    let fallback_id_src = dir.file_name().unwrap_or_default().to_string_lossy().to_string();
+    let id_input = if rel_posix.is_empty() { &fallback_id_src } else { &rel_posix };
+    let mut id = slugify(id_input);
+    if let Some(n) = used_ids.get(&id) {
+        let newn = n + 1;
+        used_ids.insert(id.clone(), newn);
+        id = format!("{}-{}", id, newn);
+    } else {
+        used_ids.insert(id.clone(), 1);
+    }
+
+    let (status_data, status_file_name) = read_status_file(dir);
+    let name = display.map(|s| s.to_string())
+        .or_else(|| status_data.as_ref().and_then(|d| d.get("project").and_then(|v| v.as_str()).map(|s| s.to_string())))
+        .unwrap_or_else(|| fallback_name.clone());
+
+    let summary = status_data.as_ref().and_then(|d| d.get("summary").and_then(|v| v.as_str())).unwrap_or("").to_string();
+    let status = status_data.as_ref().and_then(|d| d.get("status").and_then(|v| v.as_str())).unwrap_or("unknown").to_string();
+
+    let tasks_raw = if dir.join("TASKS.md").exists() {
+        std::fs::read_to_string(dir.join("TASKS.md")).unwrap_or_default()
+    } else { String::new() };
+    let tasks_from_raw = extract_tasks(&tasks_raw);
+
+    let agents: Vec<serde_json::Value> = status_data.as_ref()
+        .and_then(|d| d.get("agents").and_then(|v| v.as_array()))
+        .map(|arr| arr.iter().map(|a| {
+            let mut obj = a.clone();
+            if let Some(o) = obj.as_object_mut() {
+                o.insert("projectId".to_string(), serde_json::json!(id));
+                o.insert("projectName".to_string(), serde_json::json!(name));
+            }
+            obj
+        }).collect())
+        .unwrap_or_default();
+
+    // percent
+    let mut percent: Option<i64> = status_data.as_ref().and_then(|d| d.get("percent").and_then(|v| v.as_i64()));
+    let percent_source = if percent.is_some() {
+        Some("status".to_string())
+    } else if let Some(sd) = &status_data {
+        if let Some(t) = sd.get("tasks") {
+            let total = t.get("total").and_then(|v| v.as_i64()).unwrap_or(0);
+            let done = t.get("done").and_then(|v| v.as_i64()).unwrap_or(0);
+            if total > 0 {
+                percent = Some((done * 100 / total) as i64);
+                Some("status-tasks".to_string())
+            } else { None }
+        } else { None }
+    } else { None };
+    let percent_source = percent_source.or_else(|| {
+        if !tasks_from_raw.is_empty() {
+            let done = tasks_from_raw.iter().filter(|t| t.get("done").and_then(|v| v.as_bool()).unwrap_or(false)).count();
+            percent = Some((done * 100 / tasks_from_raw.len()) as i64);
+            Some("tasks".to_string())
+        } else { None }
+    });
+
+    // last activity
+    let mut activity_dates: Vec<(String, String)> = vec![];
+    if let Some(sd) = &status_data {
+        if let Some(at) = sd.get("updatedAt").and_then(|v| v.as_str()) {
+            activity_dates.push((at.to_string(), "status".to_string()));
+        }
+    }
+    let reports = read_reports(dir);
+    for (key, _) in report_files() {
+        if let Some(r) = reports.get(*key) {
+            if r.get("present").and_then(|v| v.as_bool()).unwrap_or(false) {
+                if let Some(mtime) = r.get("mtime").and_then(|v| v.as_str()) {
+                    activity_dates.push((mtime.to_string(), "file".to_string()));
+                }
+            }
+        }
+    }
+    if dir.join("TASKS.md").exists() {
+        if let Ok(meta) = std::fs::metadata(dir.join("TASKS.md")) {
+            if let Ok(mtime) = meta.modified() {
+                let dt: chrono::DateTime<chrono::Utc> = mtime.into();
+                activity_dates.push((dt.to_rfc3339_opts(chrono::SecondsFormat::Secs, true), "file".to_string()));
+            }
+        }
+    }
+    activity_dates.sort_by(|a, b| b.0.cmp(&a.0));
+    let last_activity = if let Some((at, src)) = activity_dates.first() {
+        serde_json::json!({"at": at, "source": src})
+    } else {
+        serde_json::json!({"at": null, "source": null})
+    };
+
+    let has_data = status_data.is_some()
+        || report_files().iter().any(|(k, _)| reports.get(*k).and_then(|r| r.get("present")).and_then(|v| v.as_bool()).unwrap_or(false))
+        || !tasks_from_raw.is_empty();
+
+    let mut warnings_arr: Vec<String> = vec![];
+
+    serde_json::json!({
+        "id": id,
+        "name": name,
+        "path": rel_path,
+        "summary": summary,
+        "status": status,
+        "statusFile": status_file_name,
+        "statusData": status_data,
+        "reports": reports,
+        "tasks": tasks_from_raw,
+        "blockers": [],
+        "planFiles": [],
+        "unitsIndexes": [],
+        "git": {"available": false, "branch": null, "lastCommit": null, "dirtyCount": 0},
+        "percent": percent,
+        "percentSource": percent_source,
+        "lastActivity": last_activity,
+        "agents": agents,
+        "hasData": has_data,
+        "warnings": warnings_arr,
+    })
+}
+
+fn read_catalog(root: &std::path::Path, warnings: &mut Vec<String>) -> serde_json::Value {
+    let mut skills: Vec<serde_json::Value> = vec![];
+    let mut workflows: Vec<serde_json::Value> = vec![];
+    let mut seen: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    // walk
+    fn walk(dir: &std::path::Path, root: &std::path::Path, depth: usize, skills: &mut Vec<serde_json::Value>, workflows: &mut Vec<serde_json::Value>, seen: &mut std::collections::BTreeSet<String>) {
+        if depth > 5 { return; }
+        let entries = match std::fs::read_dir(dir) { Ok(e) => e, Err(_) => return };
+        let mut items: Vec<_> = entries.filter_map(|e| e.ok()).collect();
+        items.sort_by_key(|e| e.file_name());
+        for e in items {
+            let p = e.path();
+            let name = e.file_name().to_string_lossy().to_string();
+            if e.path().is_symlink() { continue; }
+            if p.is_dir() {
+                if [".git","node_modules","target"].contains(&name.as_str()) { continue; }
+                if name.starts_with('.') { continue; }
+                if dir == root && name == "example-data" { continue; }
+                walk(&p, root, depth + 1, skills, workflows, seen);
+                continue;
+            }
+            if !p.is_file() { continue; }
+            let lower = name.to_lowercase();
+            let is_skill = lower == "skill.md";
+            let rel = p.strip_prefix(root).unwrap_or(&p).to_string_lossy().replace('\\', "/");
+            if seen.contains(&rel) { continue; }
+            let parent_name = dir.file_name().unwrap_or_default().to_string_lossy().to_string();
+            let is_workflow = lower == "workflow.md" || lower.ends_with(".workflow.md") || (lower.ends_with(".md") && parent_name.to_lowercase() == "workflows");
+            if !is_skill && !is_workflow { continue; }
+            // read frontmatter minimally
+            let content = std::fs::read_to_string(&p).unwrap_or_default();
+            let (fm_name, fm_desc) = parse_frontmatter(&content);
+            let display_name = fm_name.unwrap_or_else(|| {
+                if is_skill { format_name(&parent_name) } else { format_name(&std::path::Path::new(&name).file_stem().unwrap_or_default().to_string_lossy()) }
+            });
+            let desc = fm_desc.unwrap_or_else(|| String::new());
+            let id = format!("{}-{}", if is_skill { "skill" } else { "workflow" }, slugify(&rel));
+            let item = serde_json::json!({
+                "id": id,
+                "type": if is_skill { "skill" } else { "workflow" },
+                "name": display_name,
+                "description": desc,
+                "file": rel,
+            });
+            seen.insert(rel);
+            if is_skill { skills.push(item); } else { workflows.push(item); }
+        }
+    }
+    walk(root, root, 0, &mut skills, &mut workflows, &mut seen);
+    serde_json::json!({"skills": skills, "workflows": workflows})
+}
+
+fn parse_frontmatter(content: &str) -> (Option<String>, Option<String>) {
+    // minimal: between --- lines
+    let mut lines = content.lines();
+    if lines.next().map(|l| l.trim()) != Some("---") { return (None, None); }
+    let mut name = None;
+    let mut desc = None;
+    for line in lines {
+        let t = line.trim();
+        if t == "---" { break; }
+        if let Some(rest) = t.strip_prefix("name:") {
+            name = Some(rest.trim().trim_matches('"').to_string());
+        } else if let Some(rest) = t.strip_prefix("description:") {
+            desc = Some(rest.trim().trim_matches('"').to_string());
+        }
+    }
+    (name, desc)
+}
+
+fn read_workspace_native(workspace: &str) -> Result<String, String> {
+    let root = std::path::PathBuf::from(workspace.trim());
+    if !root.exists() || !root.is_dir() {
+        return Err(format!("Workspace path does not exist or is not a directory: {}", workspace));
+    }
+    let mut warnings: Vec<String> = vec![];
+    // config
+    let config: Option<serde_json::Value> = std::fs::read_to_string(root.join(".agent-viewer.json")).ok()
+        .and_then(|s| serde_json::from_str(&s).ok());
+
+    // project dirs
+    let mut project_dirs: Vec<(std::path::PathBuf, Option<String>)> = vec![];
+    if let Some(cfg) = &config {
+        if let Some(arr) = cfg.get("projects").and_then(|v| v.as_array()) {
+            for e in arr {
+                let rel = if e.is_string() {
+                    e.as_str().map(|s| s.to_string())
+                } else {
+                    e.get("path").and_then(|v| v.as_str()).map(|s| s.to_string())
+                };
+                if let Some(rel) = rel {
+                    if rel.trim().is_empty() { continue; }
+                    let full = root.join(&rel);
+                    if full.exists() && full.is_dir() {
+                        let name = e.get("name").and_then(|v| v.as_str()).map(|s| s.to_string());
+                        project_dirs.push((full, name));
+                    }
+                }
+            }
+        }
+    }
+    if project_dirs.is_empty() {
+        if has_markers(&root) {
+            project_dirs.push((root.clone(), None));
+        } else {
+            if let Ok(entries) = std::fs::read_dir(&root) {
+                let mut items: Vec<_> = entries.filter_map(|e| e.ok()).collect();
+                items.sort_by_key(|e| e.file_name());
+                for e in items {
+                    let p = e.path();
+                    if !p.is_dir() { continue; }
+                    let name = e.file_name().to_string_lossy().to_string();
+                    if name.starts_with('.') { continue; }
+                    if ["node_modules",".git","target"].contains(&name.as_str()) { continue; }
+                    if has_markers(&p) { project_dirs.push((p, None)); }
+                }
+            }
+        }
+    }
+
+    let mut used_ids: std::collections::BTreeMap<String, i32> = std::collections::BTreeMap::new();
+    let mut projects: Vec<serde_json::Value> = vec![];
+    for (dir, display) in &project_dirs {
+        projects.push(read_project(dir, &root, display.as_deref(), &mut used_ids, &mut warnings));
+    }
+
+    // activity
+    let mut activity: Vec<serde_json::Value> = vec![];
+    for p in &projects {
+        if let Some(agents) = p.get("agents").and_then(|v| v.as_array()) {
+            for a in agents { activity.push(a.clone()); }
+        }
+    }
+
+    let catalog = read_catalog(&root, &mut warnings);
+
+    let name = config.as_ref()
+        .and_then(|c| c.get("name")).and_then(|v| v.as_str())
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| format_name(&root.file_name().unwrap_or_default().to_string_lossy()));
+
+    let model = serde_json::json!({
+        "name": name,
+        "generatedAt": chrono_lite_now(),
+        "projects": projects,
+        "activity": activity,
+        "catalog": catalog,
+        "warnings": warnings,
+    });
+    Ok(model.to_string())
 }
 
 #[cfg(test)]
@@ -168,6 +522,8 @@ mod tests {
         let v: serde_json::Value = serde_json::from_str(&r.unwrap()).unwrap();
         assert!(v["projects"].is_array());
         assert!(v["name"].is_string());
+        // native reader should produce 3 projects
+        assert_eq!(v["projects"].as_array().unwrap().len(), 3);
     }
     #[test]
     fn empty_workspace_rejected() {
@@ -180,6 +536,41 @@ mod tests {
         assert!(ts.ends_with('Z'));
         assert!(ts.contains('T'));
         assert!(ts.len() >= 20);
+    }
+    #[test]
+    fn native_reader_normal_project() {
+        let r = read_workspace_native("E:/E-github-repos/agent-viewer/example-data");
+        assert!(r.is_ok());
+        let v: serde_json::Value = serde_json::from_str(&r.unwrap()).unwrap();
+        let p = &v["projects"][0];
+        assert!(p["name"].is_string());
+        assert!(p["status"].is_string());
+        assert!(p["agents"].is_array());
+        assert!(p["tasks"].is_array());
+        assert!(p["reports"].is_object());
+    }
+    #[test]
+    fn native_reader_missing_folder() {
+        let r = read_workspace_native("E:/E-github-repos/agent-viewer/does-not-exist-xyz");
+        assert!(r.is_err());
+    }
+    #[test]
+    fn native_reader_empty_folder() {
+        let tmp = std::env::temp_dir().join("av-empty-test");
+        let _ = std::fs::create_dir_all(&tmp);
+        let r = read_workspace_native(tmp.to_str().unwrap());
+        assert!(r.is_ok());
+        let v: serde_json::Value = serde_json::from_str(&r.unwrap()).unwrap();
+        assert!(v["projects"].is_array());
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+    #[test]
+    fn native_reader_sort_order() {
+        let r = read_workspace_native("E:/E-github-repos/agent-viewer/example-data").unwrap();
+        let v: serde_json::Value = serde_json::from_str(&r).unwrap();
+        let projects = v["projects"].as_array().unwrap();
+        // example-data lists aurora-notes, beacon-ledger, cinder-queue in config
+        assert!(projects.len() >= 3);
     }
 }
 

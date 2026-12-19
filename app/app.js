@@ -1,4 +1,4 @@
-import { clampPaneSize, formatJson, buildTimelineItems, parseComposerInput, suggestMentions, filterProjects, filterTasks, pinProject, unpinProject, isPinned, sortWithPinned, addSavedView, removeSavedView, findSavedView, loadSavedViews, saveSavedViews } from "./lib.js";
+import { clampPaneSize, formatJson, buildTimelineItems, parseComposerInput, suggestMentions, filterProjects, filterTasks, pinProject, unpinProject, isPinned, sortWithPinned, addSavedView, removeSavedView, findSavedView, loadSavedViews, saveSavedViews, filterPinnedOnly } from "./lib.js";
 const invoke = window.__TAURI__?.core?.invoke;
 const isTauri = !!invoke;
 
@@ -8,6 +8,7 @@ let selectedProjectId = null;
 let overviewSort = { key: "name", dir: "asc" };
 let overviewFilter = { state: "all", query: "" };
 let taskFilter = { state: "all", query: "" };
+let pinnedOnly = false;
 let pinned = [];
 try { pinned = JSON.parse(localStorage.getItem("agent-viewer-pins") || "[]"); if (!Array.isArray(pinned)) pinned = []; } catch { pinned = []; }
 let theme =
@@ -139,8 +140,8 @@ function savePins() { try { localStorage.setItem("agent-viewer-pins", JSON.strin
 function renderOverview(root) {
   if (!model.projects.length) { root.innerHTML = '<div class="empty">No projects yet.</div>'; return; }
   const arrow = (k) => overviewSort.key === k ? (overviewSort.dir === "asc" ? " ↑" : " ↓") : "";
-  const filtered = sortWithPinned(filterProjects(sortProjects(model.projects), overviewFilter), pinned);
-  const views = loadSavedViews(localStorage);
+  const filtered = sortWithPinned(filterPinnedOnly(filterProjects(sortProjects(model.projects), overviewFilter), pinned, pinnedOnly), pinned);
+  const views = loadSavedViews(localStorage, "overview");
   const wrap = document.createElement("div");
   wrap.innerHTML = `
     <div class="section-head"><div><div class="section-title">Overview</div><div class="section-sub">${filtered.length}/${model.projects.length} projects in ${esc(model.name || "workspace")}</div></div></div>
@@ -154,6 +155,7 @@ function renderOverview(root) {
       </select>
       <input id="ov-query" class="composer__input" style="max-width:260px" placeholder="Filter projects..." value="${esc(overviewFilter.query)}" />
       <button class="icon-btn" id="ov-reset">Reset</button>
+      <label class="icon-btn" style="cursor:pointer"><input type="checkbox" id="ov-pinned-only" ${pinnedOnly ? "checked" : ""} /> Pinned only</label>
       <span class="muted">Matches: ${filtered.length}</span>
       <span style="flex:1"></span>
       <input id="ov-view-name" class="composer__input" style="max-width:160px" placeholder="View name" />
@@ -196,16 +198,17 @@ function renderOverview(root) {
   stateSel.addEventListener("change", () => { overviewFilter.state = stateSel.value; render(); });
   wrap.querySelector("#ov-query").addEventListener("input", (e) => { overviewFilter.query = e.target.value; render(); $("ov-query")?.focus(); });
   wrap.querySelector("#ov-reset").addEventListener("click", () => { overviewFilter = { state: "all", query: "" }; render(); });
+  wrap.querySelector("#ov-pinned-only").addEventListener("change", (e) => { pinnedOnly = e.target.checked; render(); });
   wrap.querySelector("#ov-save-view").addEventListener("click", () => {
     const name = wrap.querySelector("#ov-view-name").value.trim();
     if (!name) { toast("Enter a view name", "error"); return; }
-    const next = addSavedView(loadSavedViews(localStorage), name, { ...overviewFilter, sort: { ...overviewSort } });
-    saveSavedViews(localStorage, next);
+    const next = addSavedView(loadSavedViews(localStorage, "overview"), name, { ...overviewFilter, sort: { ...overviewSort } });
+    saveSavedViews(localStorage, next, "overview");
     toast("Saved view", "ok");
     render();
   });
   wrap.querySelector("#ov-load-view").addEventListener("change", (e) => {
-    const v = findSavedView(loadSavedViews(localStorage), e.target.value);
+    const v = findSavedView(loadSavedViews(localStorage, "overview"), e.target.value);
     if (!v) return;
     overviewFilter = { state: v.state.state || "all", query: v.state.query || "" };
     if (v.state.sort) overviewSort = v.state.sort;
@@ -215,7 +218,7 @@ function renderOverview(root) {
   wrap.querySelector("#ov-delete-view").addEventListener("click", () => {
     const name = wrap.querySelector("#ov-load-view").value;
     if (!name) return;
-    saveSavedViews(localStorage, removeSavedView(loadSavedViews(localStorage), name));
+    saveSavedViews(localStorage, removeSavedView(loadSavedViews(localStorage, "overview"), name), "overview");
     toast("Deleted view", "ok");
     render();
   });
@@ -462,6 +465,38 @@ function renderTaskBoard(root) {
 		<button class="icon-btn" id="tb-reset">Reset</button>
 		<span class="muted">Matches: ${filteredTasks.length}/${allTasks.length}</span>`;
 	root.appendChild(filterBar);
+	const tbViews = loadSavedViews(localStorage, "task");
+	const viewBar = document.createElement("div");
+	viewBar.className = "card";
+	viewBar.style.cssText = "padding:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px";
+	viewBar.innerHTML = `
+		<input id="tb-view-name" class="composer__input" style="max-width:160px" placeholder="View name" />
+		<button class="icon-btn" id="tb-save-view">Save view</button>
+		<select id="tb-load-view" class="icon-btn"><option value="">Saved views...</option>${tbViews.map((v)=>`<option value="${esc(v.name)}">${esc(v.name)}</option>`).join("")}</select>
+		<button class="icon-btn" id="tb-delete-view">Delete view</button>`;
+	root.appendChild(viewBar);
+	viewBar.querySelector("#tb-save-view").addEventListener("click", () => {
+		const name = viewBar.querySelector("#tb-view-name").value.trim();
+		if (!name) { toast("Enter a view name", "error"); return; }
+		const next = addSavedView(loadSavedViews(localStorage, "task"), name, { ...taskFilter });
+		saveSavedViews(localStorage, next, "task");
+		toast("Saved view", "ok");
+		render();
+	});
+	viewBar.querySelector("#tb-load-view").addEventListener("change", (e) => {
+		const v = findSavedView(loadSavedViews(localStorage, "task"), e.target.value);
+		if (!v) return;
+		taskFilter = { state: v.state.state || "all", query: v.state.query || "" };
+		toast(`Loaded view: ${v.name}`, "ok");
+		render();
+	});
+	viewBar.querySelector("#tb-delete-view").addEventListener("click", () => {
+		const name = viewBar.querySelector("#tb-load-view").value;
+		if (!name) return;
+		saveSavedViews(localStorage, removeSavedView(loadSavedViews(localStorage, "task"), name), "task");
+		toast("Deleted view", "ok");
+		render();
+	});
 	const stateSel = filterBar.querySelector("#tb-state");
 	stateSel.value = taskFilter.state;
 	stateSel.addEventListener("change", () => { taskFilter.state = stateSel.value; render(); });

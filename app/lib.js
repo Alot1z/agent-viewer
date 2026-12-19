@@ -113,13 +113,13 @@ export function sortWithPinned(projects, pinned) {
 	});
 }
 
-export function savedViewsKey() {
-	return "agent-viewer-saved-views";
+export function savedViewsKey(scope = "overview") {
+	return `agent-viewer-saved-views-${scope}`;
 }
 
-export function loadSavedViews(storage) {
+export function loadSavedViews(storage, scope = "overview") {
 	try {
-		const raw = storage?.getItem?.(savedViewsKey());
+		const raw = storage?.getItem?.(savedViewsKey(scope));
 		if (!raw) return [];
 		const parsed = JSON.parse(raw);
 		return Array.isArray(parsed) ? parsed : [];
@@ -128,13 +128,20 @@ export function loadSavedViews(storage) {
 	}
 }
 
-export function saveSavedViews(storage, views) {
+export function saveSavedViews(storage, views, scope = "overview") {
 	try {
-		storage?.setItem?.(savedViewsKey(), JSON.stringify(views || []));
+		storage?.setItem?.(savedViewsKey(scope), JSON.stringify(views || []));
 		return true;
 	} catch {
 		return false;
 	}
+}
+
+export function filterPinnedOnly(projects, pinned, enabled) {
+	const list = projects || [];
+	if (!enabled) return list;
+	const set = new Set(pinned || []);
+	return list.filter((p) => set.has(p.id));
 }
 
 export function addSavedView(views, name, state) {

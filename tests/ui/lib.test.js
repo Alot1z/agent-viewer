@@ -81,6 +81,7 @@ describe("suggestMentions", () => {
 
 import {
 	addSavedView,
+	filterPinnedOnly,
 	filterProjects,
 	filterTasks,
 	findSavedView,
@@ -187,5 +188,40 @@ describe("saved views", () => {
 		const loaded = loadSavedViews(storage);
 		assert.equal(loaded.length, 1);
 		assert.equal(loaded[0].name, "V1");
+	});
+});
+
+describe("filterPinnedOnly", () => {
+	it("returns all when disabled", () => {
+		const projects = [{ id: "a" }, { id: "b" }];
+		assert.deepEqual(
+			filterPinnedOnly(projects, ["a"], false).map((p) => p.id),
+			["a", "b"],
+		);
+	});
+	it("returns pinned only when enabled", () => {
+		const projects = [{ id: "a" }, { id: "b" }];
+		assert.deepEqual(
+			filterPinnedOnly(projects, ["a"], true).map((p) => p.id),
+			["a"],
+		);
+	});
+});
+
+describe("scoped saved views", () => {
+	it("uses scope in storage key", () => {
+		const store = {};
+		const storage = {
+			getItem: (k) => store[k] ?? null,
+			setItem: (k, v) => {
+				store[k] = v;
+			},
+		};
+		const v = addSavedView([], "T1", { state: "done" });
+		saveSavedViews(storage, v, "task");
+		const loaded = loadSavedViews(storage, "task");
+		assert.equal(loaded.length, 1);
+		assert.equal(loaded[0].name, "T1");
+		assert.equal(loadSavedViews(storage, "overview").length, 0);
 	});
 });
