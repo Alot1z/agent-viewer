@@ -63,3 +63,92 @@ export function suggestMentions(query, options) {
 	if (!q) return list.slice(0, 8);
 	return list.filter((name) => name.toLowerCase().includes(q)).slice(0, 8);
 }
+
+export function filterProjects(projects, { state = "all", query = "" } = {}) {
+	const q = String(query || "").trim().toLowerCase();
+	return (projects || []).filter((p) => {
+		if (state && state !== "all" && p.status !== state) return false;
+		if (q) {
+			const haystack = `${p.name || ""} ${p.summary || ""} ${p.status || ""}`.toLowerCase();
+			if (!haystack.includes(q)) return false;
+		}
+		return true;
+	});
+}
+
+export function filterTasks(tasks, { state = "all", query = "" } = {}) {
+	const q = String(query || "").trim().toLowerCase();
+	return (tasks || []).filter((t) => {
+		const status = t.status || (t.done ? "done" : "todo");
+		if (state && state !== "all" && status !== state) return false;
+		if (q) {
+			const haystack = `${t.text || ""} ${t.project || ""} ${status}`.toLowerCase();
+			if (!haystack.includes(q)) return false;
+		}
+		return true;
+	});
+}
+
+export function pinProject(pinned, id) {
+	const set = new Set(pinned || []);
+	set.add(id);
+	return [...set];
+}
+
+export function unpinProject(pinned, id) {
+	return (pinned || []).filter((x) => x !== id);
+}
+
+export function isPinned(pinned, id) {
+	return (pinned || []).includes(id);
+}
+
+export function sortWithPinned(projects, pinned) {
+	const pinSet = new Set(pinned || []);
+	return [...(projects || [])].sort((a, b) => {
+		const ap = pinSet.has(a.id) ? 0 : 1;
+		const bp = pinSet.has(b.id) ? 0 : 1;
+		if (ap !== bp) return ap - bp;
+		return String(a.name || "").localeCompare(String(b.name || ""));
+	});
+}
+
+export function savedViewsKey() {
+	return "agent-viewer-saved-views";
+}
+
+export function loadSavedViews(storage) {
+	try {
+		const raw = storage?.getItem?.(savedViewsKey());
+		if (!raw) return [];
+		const parsed = JSON.parse(raw);
+		return Array.isArray(parsed) ? parsed : [];
+	} catch {
+		return [];
+	}
+}
+
+export function saveSavedViews(storage, views) {
+	try {
+		storage?.setItem?.(savedViewsKey(), JSON.stringify(views || []));
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+export function addSavedView(views, name, state) {
+	const v = { name: String(name || "").trim(), state: state || {}, createdAt: new Date().toISOString() };
+	if (!v.name) return views || [];
+	const next = (views || []).filter((x) => x.name !== v.name);
+	next.push(v);
+	return next;
+}
+
+export function removeSavedView(views, name) {
+	return (views || []).filter((x) => x.name !== name);
+}
+
+export function findSavedView(views, name) {
+	return (views || []).find((x) => x.name === name) || null;
+}

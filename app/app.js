@@ -1,4 +1,4 @@
-import { clampPaneSize, formatJson, buildTimelineItems, parseComposerInput, suggestMentions } from "./lib.js";
+import { clampPaneSize, formatJson, buildTimelineItems, parseComposerInput, suggestMentions, filterProjects, filterTasks, pinProject, unpinProject, isPinned, sortWithPinned, addSavedView, removeSavedView, findSavedView, loadSavedViews, saveSavedViews } from "./lib.js";
 const invoke = window.__TAURI__?.core?.invoke;
 const isTauri = !!invoke;
 
@@ -6,6 +6,10 @@ let model = null;
 let view = "overview";
 let selectedProjectId = null;
 let overviewSort = { key: "name", dir: "asc" };
+let overviewFilter = { state: "all", query: "" };
+let taskFilter = { state: "all", query: "" };
+let pinned = [];
+try { pinned = JSON.parse(localStorage.getItem("agent-viewer-pins") || "[]"); if (!Array.isArray(pinned)) pinned = []; } catch { pinned = []; }
 let theme =
 	localStorage.getItem("agent-viewer-theme") ||
 	(matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
@@ -131,16 +135,36 @@ function sortProjects(list) {
     return 0;
   });
 }
+function savePins() { try { localStorage.setItem("agent-viewer-pins", JSON.stringify(pinned)); } catch {} }
 function renderOverview(root) {
   if (!model.projects.length) { root.innerHTML = '<div class="empty">No projects yet.</div>'; return; }
   const arrow = (k) => overviewSort.key === k ? (overviewSort.dir === "asc" ? " ↑" : " ↓") : "";
-  const projects = sortProjects(model.projects);
+  const filtered = sortWithPinned(filterProjects(sortProjects(model.projects), overviewFilter), pinned);
+  const views = loadSavedViews(localStorage);
   const wrap = document.createElement("div");
   wrap.innerHTML = `
-    <div class="section-head"><div><div class="section-title">Overview</div><div class="section-sub">${model.projects.length} projects in ${esc(model.name || "workspace")}</div></div></div>
+    <div class="section-head"><div><div class="section-title">Overview</div><div class="section-sub">${filtered.length}/${model.projects.length} projects in ${esc(model.name || "workspace")}</div></div></div>
+    <div class="card" style="padding:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+      <select id="ov-state" class="icon-btn">
+        <option value="all">All states</option>
+        <option value="active">Active</option>
+        <option value="blocked">Blocked</option>
+        <option value="done">Done</option>
+        <option value="unknown">Unknown</option>
+      </select>
+      <input id="ov-query" class="composer__input" style="max-width:260px" placeholder="Filter projects..." value="${esc(overviewFilter.query)}" />
+      <button class="icon-btn" id="ov-reset">Reset</button>
+      <span class="muted">Matches: ${filtered.length}</span>
+      <span style="flex:1"></span>
+      <input id="ov-view-name" class="composer__input" style="max-width:160px" placeholder="View name" />
+      <button class="icon-btn" id="ov-save-view">Save view</button>
+      <select id="ov-load-view" class="icon-btn"><option value="">Saved views...</option>${views.map((v)=>`<option value="${esc(v.name)}">${esc(v.name)}</option>`).join("")}</select>
+      <button class="icon-btn" id="ov-delete-view">Delete view</button>
+    </div>
     <div class="card" style="padding:0;overflow:hidden">
       <table class="rows">
         <thead><tr>
+          <th>Pin</th>
           <th data-sort="name" style="cursor:pointer">Project${arrow("name")}</th>
           <th data-sort="status" style="cursor:pointer">Status${arrow("status")}</th>
           <th data-sort="percent" style="cursor:pointer">Progress${arrow("percent")}</th>
@@ -149,11 +173,13 @@ function renderOverview(root) {
           <th data-sort="last" style="cursor:pointer">Last activity${arrow("last")}</th>
         </tr></thead>
         <tbody>
-          ${projects.map((p) => {
+          ${filtered.length ? filtered.map((p) => {
             const pct = typeof p.percent === "number" ? p.percent : 0;
             const reports = Object.values(p.reports || {}).filter((r)=>r.present).length;
             const last = p.lastActivity?.at ? new Date(p.lastActivity.at).toLocaleString() : "—";
+            const pin = isPinned(pinned, p.id);
             return `<tr class="row" data-project="${esc(p.id)}">
+              <td><button class="icon-btn pin-btn" data-pin="${esc(p.id)}" title="Pin">${pin ? "★" : "☆"}</button></td>
               <td><div class="row__name">${esc(p.name)}</div><div class="muted">${esc(p.summary || "No summary yet.")}</div></td>
               <td><span class="status-pill status-pill--${esc(p.status || "unknown")}"><span class="dot ${p.status==="blocked"?"dot--blocked":p.status==="active"?"dot--active":"dot--muted"}"></span>${esc(p.status || "unknown")}</span></td>
               <td style="min-width:140px"><div class="bar"><div class="bar__fill" style="width:${pct}%"></div></div><div class="muted">${pct}%</div></td>
@@ -161,11 +187,51 @@ function renderOverview(root) {
               <td>${reports}/5</td>
               <td class="muted">${esc(last)}</td>
             </tr>`;
-          }).join("")}
+          }).join("") : `<tr><td colspan="7" class="muted" style="padding:16px">No projects match the filter.</td></tr>`}
         </tbody>
       </table>
     </div>`;
-  wrap.querySelectorAll("[data-project]").forEach((n)=>n.addEventListener("click",()=>{ selectedProjectId=n.dataset.project; setView("project"); }));
+  const stateSel = wrap.querySelector("#ov-state");
+  stateSel.value = overviewFilter.state;
+  stateSel.addEventListener("change", () => { overviewFilter.state = stateSel.value; render(); });
+  wrap.querySelector("#ov-query").addEventListener("input", (e) => { overviewFilter.query = e.target.value; render(); $("ov-query")?.focus(); });
+  wrap.querySelector("#ov-reset").addEventListener("click", () => { overviewFilter = { state: "all", query: "" }; render(); });
+  wrap.querySelector("#ov-save-view").addEventListener("click", () => {
+    const name = wrap.querySelector("#ov-view-name").value.trim();
+    if (!name) { toast("Enter a view name", "error"); return; }
+    const next = addSavedView(loadSavedViews(localStorage), name, { ...overviewFilter, sort: { ...overviewSort } });
+    saveSavedViews(localStorage, next);
+    toast("Saved view", "ok");
+    render();
+  });
+  wrap.querySelector("#ov-load-view").addEventListener("change", (e) => {
+    const v = findSavedView(loadSavedViews(localStorage), e.target.value);
+    if (!v) return;
+    overviewFilter = { state: v.state.state || "all", query: v.state.query || "" };
+    if (v.state.sort) overviewSort = v.state.sort;
+    toast(`Loaded view: ${v.name}`, "ok");
+    render();
+  });
+  wrap.querySelector("#ov-delete-view").addEventListener("click", () => {
+    const name = wrap.querySelector("#ov-load-view").value;
+    if (!name) return;
+    saveSavedViews(localStorage, removeSavedView(loadSavedViews(localStorage), name));
+    toast("Deleted view", "ok");
+    render();
+  });
+  wrap.querySelectorAll("[data-project]").forEach((n)=>n.addEventListener("click",(e)=>{
+    if (e.target.closest(".pin-btn")) return;
+    selectedProjectId=n.dataset.project; setView("project");
+  }));
+  wrap.querySelectorAll(".pin-btn").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const id = btn.dataset.pin;
+      pinned = isPinned(pinned, id) ? unpinProject(pinned, id) : pinProject(pinned, id);
+      savePins();
+      render();
+    });
+  });
   wrap.querySelectorAll("th[data-sort]").forEach((th) => {
     th.addEventListener("click", () => {
       const key = th.dataset.sort;
@@ -376,18 +442,38 @@ function buildSearchItems(m) {
 
 function renderTaskBoard(root) {
 	const lanes = ["To do", "In progress", "In review", "Blocked"];
+	const allTasks = [];
+	(model.projects || []).forEach((p) =>
+		(p.tasks || []).forEach((t) => allTasks.push({ ...t, project: p.name })),
+	);
+	const filteredTasks = filterTasks(allTasks, taskFilter);
+	const filterBar = document.createElement("div");
+	filterBar.className = "card";
+	filterBar.style.cssText = "padding:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px";
+	filterBar.innerHTML = `
+		<select id="tb-state" class="icon-btn">
+			<option value="all">All states</option>
+			<option value="todo">To do</option>
+			<option value="in-progress">In progress</option>
+			<option value="done">Done</option>
+			<option value="blocked">Blocked</option>
+		</select>
+		<input id="tb-query" class="composer__input" style="max-width:260px" placeholder="Filter tasks..." value="${esc(taskFilter.query)}" />
+		<button class="icon-btn" id="tb-reset">Reset</button>
+		<span class="muted">Matches: ${filteredTasks.length}/${allTasks.length}</span>`;
+	root.appendChild(filterBar);
+	const stateSel = filterBar.querySelector("#tb-state");
+	stateSel.value = taskFilter.state;
+	stateSel.addEventListener("change", () => { taskFilter.state = stateSel.value; render(); });
+	filterBar.querySelector("#tb-query").addEventListener("input", (e) => { taskFilter.query = e.target.value; render(); filterBar.querySelector("#tb-query")?.focus(); });
+	filterBar.querySelector("#tb-reset").addEventListener("click", () => { taskFilter = { state: "all", query: "" }; render(); });
 	const grid = document.createElement("div");
 	grid.className = "grid-4";
 	lanes.forEach((lane) => {
 		const col = document.createElement("div");
 		col.className = "lane";
 		col.innerHTML = `<div class="lane__title">${esc(lane)} <span class="badge">0</span></div>`;
-		// derive tasks from projects
-		const tasks = [];
-		(model.projects || []).forEach((p) =>
-			(p.tasks || []).forEach((t) => tasks.push({ ...t, project: p.name })),
-		);
-		const filtered = tasks.filter((t) => {
+		const filtered = filteredTasks.filter((t) => {
 			if (lane === "To do") return !t.done && t.status !== "in-progress" && t.status !== "blocked";
 			if (lane === "In progress") return t.status === "in-progress";
 			if (lane === "In review") return t.done && t.status !== "blocked";

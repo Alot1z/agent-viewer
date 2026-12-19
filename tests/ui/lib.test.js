@@ -78,3 +78,114 @@ describe("suggestMentions", () => {
 		assert.equal(suggestMentions("", opts).length, 8);
 	});
 });
+
+import {
+	addSavedView,
+	filterProjects,
+	filterTasks,
+	findSavedView,
+	isPinned,
+	loadSavedViews,
+	pinProject,
+	removeSavedView,
+	saveSavedViews,
+	sortWithPinned,
+	unpinProject,
+} from "../../app/lib.js";
+
+describe("filterProjects", () => {
+	it("filters by state", () => {
+		const ps = [
+			{ name: "A", status: "active" },
+			{ name: "B", status: "done" },
+		];
+		assert.equal(filterProjects(ps, { state: "active" }).length, 1);
+		assert.equal(filterProjects(ps, { state: "all" }).length, 2);
+	});
+	it("filters by text", () => {
+		const ps = [
+			{ name: "Aurora", status: "active" },
+			{ name: "Beacon", status: "done" },
+		];
+		assert.equal(filterProjects(ps, { query: "aur" }).length, 1);
+	});
+});
+
+describe("filterTasks", () => {
+	it("filters by state", () => {
+		const ts = [
+			{ text: "t1", status: "done" },
+			{ text: "t2", status: "todo" },
+		];
+		assert.equal(filterTasks(ts, { state: "done" }).length, 1);
+	});
+	it("filters by text", () => {
+		const ts = [
+			{ text: "fix bug", status: "todo" },
+			{ text: "add test", status: "todo" },
+		];
+		assert.equal(filterTasks(ts, { query: "bug" }).length, 1);
+	});
+});
+
+describe("pinProject", () => {
+	it("pins and unpins", () => {
+		let p = [];
+		p = pinProject(p, "a");
+		assert.deepEqual(p, ["a"]);
+		p = pinProject(p, "a");
+		assert.deepEqual(p, ["a"]);
+		p = unpinProject(p, "a");
+		assert.deepEqual(p, []);
+	});
+	it("isPinned checks", () => {
+		assert.equal(isPinned(["a"], "a"), true);
+		assert.equal(isPinned(["a"], "b"), false);
+	});
+});
+
+describe("sortWithPinned", () => {
+	it("pinned first", () => {
+		const ps = [
+			{ id: "a", name: "A" },
+			{ id: "b", name: "B" },
+		];
+		const sorted = sortWithPinned(ps, ["b"]);
+		assert.equal(sorted[0].id, "b");
+	});
+});
+
+describe("saved views", () => {
+	it("add and remove", () => {
+		let v = [];
+		v = addSavedView(v, "MyView", { state: "active" });
+		assert.equal(v.length, 1);
+		assert.equal(findSavedView(v, "MyView").state.state, "active");
+		v = removeSavedView(v, "MyView");
+		assert.equal(v.length, 0);
+	});
+	it("add with empty name ignored", () => {
+		const v = addSavedView([], "", { state: "active" });
+		assert.equal(v.length, 0);
+	});
+	it("add replaces same name", () => {
+		let v = addSavedView([], "X", { state: "a" });
+		v = addSavedView(v, "X", { state: "b" });
+		assert.equal(v.length, 1);
+		assert.equal(findSavedView(v, "X").state.state, "b");
+	});
+	it("localStorage round trip", () => {
+		const store = {};
+		const storage = {
+			getItem: (k) => store[k] ?? null,
+			setItem: (k, v) => {
+				store[k] = v;
+			},
+		};
+		const v = addSavedView([], "V1", { state: "done" });
+		saveSavedViews(storage, v);
+		const loaded = loadSavedViews(storage);
+		assert.equal(loaded.length, 1);
+		assert.equal(loaded[0].name, "V1");
+	});
+});
