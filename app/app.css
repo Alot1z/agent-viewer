@@ -437,3 +437,10 @@ body {
 .status-pill--blocked { color: var(--danger); }
 .status-pill--active { color: var(--accent); }
 .status-pill--done { color: var(--success); }
+
+/* toasts */
+.toast-root { position: fixed; right: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; z-index: 9999; pointer-events: none; }
+.toast { padding: 10px 14px; border-radius: 10px; background: var(--panel); border: 1px solid var(--border); color: var(--ink); font-size: 13px; box-shadow: 0 4px 12px rgba(0,0,0,.15); transition: opacity .2s, transform .2s; pointer-events: auto; }
+.toast--ok { border-color: #3d8b5a; }
+.toast--error { border-color: #b54a3c; }
+.toast--hide { opacity: 0; transform: translateY(8px); }

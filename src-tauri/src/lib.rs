@@ -151,7 +151,7 @@ fn slugify(value: &str) -> String {
 }
 
 fn chrono_lite_now() -> String {
-    "2026-12-18T00:00:00Z".to_string()
+    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
 
 #[cfg(test)]
@@ -173,6 +173,13 @@ mod tests {
     fn empty_workspace_rejected() {
         let r = load_model("   ".to_string());
         assert!(r.is_err());
+    }
+    #[test]
+    fn chrono_lite_now_is_rfc3339() {
+        let ts = chrono_lite_now();
+        assert!(ts.ends_with('Z'));
+        assert!(ts.contains('T'));
+        assert!(ts.len() >= 20);
     }
 }
 

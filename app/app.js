@@ -4,6 +4,7 @@ const isTauri = !!invoke;
 let model = null;
 let view = "overview";
 let selectedProjectId = null;
+let overviewSort = { key: "name", dir: "asc" };
 let theme =
 	localStorage.getItem("agent-viewer-theme") ||
 	(matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
@@ -11,6 +12,23 @@ document.documentElement.dataset.theme = theme;
 
 function $(id) {
 	return document.getElementById(id);
+}
+function toast(message, kind = "info") {
+	let root = $("toast-root");
+	if (!root) {
+		root = document.createElement("div");
+		root.id = "toast-root";
+		root.className = "toast-root";
+		document.body.appendChild(root);
+	}
+	const el = document.createElement("div");
+	el.className = `toast toast--${kind}`;
+	el.textContent = message;
+	root.appendChild(el);
+	setTimeout(() => {
+		el.classList.add("toast--hide");
+		setTimeout(() => el.remove(), 200);
+	}, 2600);
 }
 function esc(v) {
 	const d = document.createElement("div");
@@ -95,16 +113,41 @@ function card(title, body) {
 	return d;
 }
 
+function sortProjects(list) {
+  const { key, dir } = overviewSort;
+  const factor = dir === "asc" ? 1 : -1;
+  return [...list].sort((a, b) => {
+    let va, vb;
+    if (key === "name") { va = (a.name || "").toLowerCase(); vb = (b.name || "").toLowerCase(); }
+    else if (key === "status") { va = a.status || ""; vb = b.status || ""; }
+    else if (key === "percent") { va = typeof a.percent === "number" ? a.percent : 0; vb = typeof b.percent === "number" ? b.percent : 0; }
+    else if (key === "tasks") { va = (a.tasks || []).length; vb = (b.tasks || []).length; }
+    else if (key === "reports") { va = Object.values(a.reports || {}).filter((r)=>r.present).length; vb = Object.values(b.reports || {}).filter((r)=>r.present).length; }
+    else if (key === "last") { va = a.lastActivity?.at || ""; vb = b.lastActivity?.at || ""; }
+    if (va < vb) return -1 * factor;
+    if (va > vb) return 1 * factor;
+    return 0;
+  });
+}
 function renderOverview(root) {
   if (!model.projects.length) { root.innerHTML = '<div class="empty">No projects yet.</div>'; return; }
+  const arrow = (k) => overviewSort.key === k ? (overviewSort.dir === "asc" ? " ↑" : " ↓") : "";
+  const projects = sortProjects(model.projects);
   const wrap = document.createElement("div");
   wrap.innerHTML = `
     <div class="section-head"><div><div class="section-title">Overview</div><div class="section-sub">${model.projects.length} projects in ${esc(model.name || "workspace")}</div></div></div>
     <div class="card" style="padding:0;overflow:hidden">
       <table class="rows">
-        <thead><tr><th>Project</th><th>Status</th><th>Progress</th><th>Tasks</th><th>Reports</th><th>Last activity</th></tr></thead>
+        <thead><tr>
+          <th data-sort="name" style="cursor:pointer">Project${arrow("name")}</th>
+          <th data-sort="status" style="cursor:pointer">Status${arrow("status")}</th>
+          <th data-sort="percent" style="cursor:pointer">Progress${arrow("percent")}</th>
+          <th data-sort="tasks" style="cursor:pointer">Tasks${arrow("tasks")}</th>
+          <th data-sort="reports" style="cursor:pointer">Reports${arrow("reports")}</th>
+          <th data-sort="last" style="cursor:pointer">Last activity${arrow("last")}</th>
+        </tr></thead>
         <tbody>
-          ${model.projects.map((p) => {
+          ${projects.map((p) => {
             const pct = typeof p.percent === "number" ? p.percent : 0;
             const reports = Object.values(p.reports || {}).filter((r)=>r.present).length;
             const last = p.lastActivity?.at ? new Date(p.lastActivity.at).toLocaleString() : "—";
@@ -121,6 +164,14 @@ function renderOverview(root) {
       </table>
     </div>`;
   wrap.querySelectorAll("[data-project]").forEach((n)=>n.addEventListener("click",()=>{ selectedProjectId=n.dataset.project; setView("project"); }));
+  wrap.querySelectorAll("th[data-sort]").forEach((th) => {
+    th.addEventListener("click", () => {
+      const key = th.dataset.sort;
+      if (overviewSort.key === key) overviewSort.dir = overviewSort.dir === "asc" ? "desc" : "asc";
+      else overviewSort = { key, dir: "asc" };
+      render();
+    });
+  });
   root.appendChild(wrap);
   // default inspector content
   const p = model.projects[0];
@@ -398,9 +449,11 @@ async function loadWorkspace(path) {
     const inp = $("ws-input");
     if (inp) inp.value = path;
     render();
+    toast(`Loaded ${model.projects?.length || 0} projects`, "ok");
   } catch (e) {
     $("content").innerHTML = `<div class="empty">Error: ${esc(e && e.message ? e.message : e)}</div>`;
     $("status-left").textContent = "Error";
+    toast("Could not load workspace", "error");
   }
 }
 
