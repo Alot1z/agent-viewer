@@ -86,9 +86,12 @@ import {
 	filterTasks,
 	findSavedView,
 	isPinned,
+	loadPinnedOnly,
 	loadSavedViews,
 	pinProject,
+	pinnedOnlyStorageKey,
 	removeSavedView,
+	savePinnedOnly,
 	saveSavedViews,
 	sortWithPinned,
 	unpinProject,
@@ -223,5 +226,25 @@ describe("scoped saved views", () => {
 		assert.equal(loaded.length, 1);
 		assert.equal(loaded[0].name, "T1");
 		assert.equal(loadSavedViews(storage, "overview").length, 0);
+	});
+});
+
+describe("pinned only persistence", () => {
+	it("round trips", () => {
+		const store = {};
+		const storage = {
+			getItem: (k) => store[k] ?? null,
+			setItem: (k, v) => {
+				store[k] = v;
+			},
+		};
+		assert.equal(loadPinnedOnly(storage), false);
+		savePinnedOnly(storage, true);
+		assert.equal(loadPinnedOnly(storage), true);
+		savePinnedOnly(storage, false);
+		assert.equal(loadPinnedOnly(storage), false);
+	});
+	it("uses its own key", () => {
+		assert.equal(pinnedOnlyStorageKey(), "agent-viewer-pinned-only");
 	});
 });

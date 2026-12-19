@@ -137,6 +137,27 @@ export function saveSavedViews(storage, views, scope = "overview") {
 	}
 }
 
+export function pinnedOnlyStorageKey() {
+	return "agent-viewer-pinned-only";
+}
+
+export function loadPinnedOnly(storage) {
+	try {
+		return storage?.getItem?.(pinnedOnlyStorageKey()) === "1";
+	} catch {
+		return false;
+	}
+}
+
+export function savePinnedOnly(storage, value) {
+	try {
+		storage?.setItem?.(pinnedOnlyStorageKey(), value ? "1" : "0");
+		return true;
+	} catch {
+		return false;
+	}
+}
+
 export function filterPinnedOnly(projects, pinned, enabled) {
 	const list = projects || [];
 	if (!enabled) return list;

@@ -1,4 +1,4 @@
-import { clampPaneSize, formatJson, buildTimelineItems, parseComposerInput, suggestMentions, filterProjects, filterTasks, pinProject, unpinProject, isPinned, sortWithPinned, addSavedView, removeSavedView, findSavedView, loadSavedViews, saveSavedViews, filterPinnedOnly } from "./lib.js";
+import { clampPaneSize, formatJson, buildTimelineItems, parseComposerInput, suggestMentions, filterProjects, filterTasks, pinProject, unpinProject, isPinned, sortWithPinned, addSavedView, removeSavedView, findSavedView, loadSavedViews, saveSavedViews, filterPinnedOnly, loadPinnedOnly, savePinnedOnly } from "./lib.js";
 const invoke = window.__TAURI__?.core?.invoke;
 const isTauri = !!invoke;
 
@@ -10,6 +10,7 @@ let overviewFilter = { state: "all", query: "" };
 let taskFilter = { state: "all", query: "" };
 let pinnedOnly = false;
 let pinned = [];
+try { pinnedOnly = loadPinnedOnly(localStorage); } catch {}
 try { pinned = JSON.parse(localStorage.getItem("agent-viewer-pins") || "[]"); if (!Array.isArray(pinned)) pinned = []; } catch { pinned = []; }
 let theme =
 	localStorage.getItem("agent-viewer-theme") ||
@@ -198,7 +199,7 @@ function renderOverview(root) {
   stateSel.addEventListener("change", () => { overviewFilter.state = stateSel.value; render(); });
   wrap.querySelector("#ov-query").addEventListener("input", (e) => { overviewFilter.query = e.target.value; render(); $("ov-query")?.focus(); });
   wrap.querySelector("#ov-reset").addEventListener("click", () => { overviewFilter = { state: "all", query: "" }; render(); });
-  wrap.querySelector("#ov-pinned-only").addEventListener("change", (e) => { pinnedOnly = e.target.checked; render(); });
+  wrap.querySelector("#ov-pinned-only").addEventListener("change", (e) => { pinnedOnly = e.target.checked; savePinnedOnly(localStorage, pinnedOnly); render(); });
   wrap.querySelector("#ov-save-view").addEventListener("click", () => {
     const name = wrap.querySelector("#ov-view-name").value.trim();
     if (!name) { toast("Enter a view name", "error"); return; }
